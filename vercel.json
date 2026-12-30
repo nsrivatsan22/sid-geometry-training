@@ -1,0 +1,15 @@
+{
+  "redirects": [
+    {
+      "source": "/(.*)",
+      "has": [
+        {
+          "type": "host",
+          "value": "geometry.srivatsan.me"
+        }
+      ],
+      "destination": "https://math.srivatsan.me/geometry",
+      "permanent": true
+    }
+  ]
+}
