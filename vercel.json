@@ -9,7 +9,7 @@
         }
       ],
       "destination": "https://math.srivatsan.me/geometry",
-      "permanent": true
+      "statusCode": 301
     }
   ]
 }
