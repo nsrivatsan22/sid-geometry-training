@@ -192,13 +192,13 @@ var SKILL_DEFS = [
   {
     id: "pair",
     label: "Choosing the pair",
-    initialLevel: 2,
+    initialLevel: 3,
     blurb: "Start from the goal and find triangles that contain the pieces."
   },
   {
     id: "source",
     label: "Sourcing ingredients",
-    initialLevel: 2,
+    initialLevel: 4,
     blurb: "Every equality needs a source: given, shared, midpoint, parallel, or isosceles."
   },
   {
@@ -210,7 +210,7 @@ var SKILL_DEFS = [
   {
     id: "similarity",
     label: "Similarity + area",
-    initialLevel: 4,
+    initialLevel: 3,
     blurb: "Lengths scale by k; areas scale by k²."
   },
   {
@@ -218,6 +218,12 @@ var SKILL_DEFS = [
     label: "Altitude on hypotenuse",
     initialLevel: 4,
     blurb: "The altitude is the geometric mean of the two hypotenuse pieces."
+  },
+  {
+    id: "quad",
+    label: "Quadrilaterals (Ch 8)",
+    initialLevel: 2,
+    blurb: "Parallelogram, rectangle, rhombus, kite: what the figure forces."
   }
 ];
 function opt(id, label, detail, highlight) {
@@ -227,7 +233,13 @@ function retest(def) {
   return def;
 }
 function normalize(value) {
-  return value.toLowerCase().replaceAll("∠", " angle ").replaceAll("△", " triangle ").replaceAll("Δ", " triangle ").replaceAll("≅", " congruent ").replaceAll("²", " squared ").replaceAll("=", " equals ").replaceAll("×", " times ").replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
+  return String(value).toLowerCase()
+    .replaceAll("∠", " angle ").replaceAll("△", " triangle ").replaceAll("Δ", " triangle ")
+    .replaceAll("≅", " congruent ").replaceAll("²", " squared ").replaceAll("=", " equals ")
+    .replaceAll("×", " times ").replaceAll("·", " times ").replaceAll("−", " minus ")
+    .replaceAll("-", " minus ").replaceAll("∥", " parallel ").replaceAll("⟂", " perpendicular ")
+    .replace(/\b(\d+)x\b/g, "$1 times").replace(/\bx(\d+)\b/g, "times $1")
+    .replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
 }
 function termMatches(text, term) {
   const normalizedText = normalize(text);
@@ -288,14 +300,44 @@ function validateAnswer(def, answer) {
     };
   }
   const text = answer.text ?? "";
-  for (const group of def.keywordGroups ?? []) {
-    const anyTerm = group.terms.some((term) => termMatches(text, term));
-    const allTerms = group.allTerms?.every((term) => termMatches(text, term)) ?? false;
-    if (!anyTerm && !allTerms) {
-      return { correct: false, specificHint: group.missingHint };
+  const norm = normalize(text);
+  // Concept-first passes: correct math in Sid's own words counts.
+  if (def.id.includes("trapezoid-why")) {
+    const hasResult = /(^| )3 times( |$)|three times|4 minus 1|four minus one|4 1 equals 3/.test(norm);
+    const hasIdea = /trapezoid|big|small|minus|subtract|remove|area/.test(norm);
+    if (hasResult && hasIdea) return { correct: true, specificHint: null };
+  }
+  if (def.id.includes("angle-bisector-conclusion")) {
+    if (/equidistant/.test(norm) && /(side|ab|ac)/.test(norm)) return { correct: true, specificHint: null };
+    if (/same distance/.test(norm) && /(ab|ac|side)/.test(norm)) return { correct: true, specificHint: null };
+    if (/distance/.test(norm) && /(point e|point f|from e|from f)/.test(norm) && !/(side|ab|ac)/.test(norm)) {
+      return { correct: false, precisionIncomplete: true, specificHint: "Concept is right, precision check: distance is measured to a line/side, not to points E and F. Say: P is the same distance from side AB as from side AC. Add that and resubmit." };
     }
   }
-  return { correct: true, specificHint: null };
+  if (def.id.includes("transfer-conclusion") || def.id.includes("precision-midpoint")) {
+    const equalPieces = /(bd|db) equals (dc|cd)|(dc|cd) equals (bd|db)|bd and (dc|cd).*equal|equal.*bd.*(dc|cd)/.test(norm);
+    if (equalPieces && /midpoint of bc|midpoint of the base|bisects bc/.test(norm)) return { correct: true, specificHint: null };
+    if (equalPieces && /midpoint/.test(norm) && !/of bc|of the base/.test(norm)) {
+      return { correct: false, precisionIncomplete: true, specificHint: "Concept is right, precision check: midpoint of what? Add 'of BC' and resubmit." };
+    }
+    if (/midpoint of bc/.test(norm) && !equalPieces) {
+      return { correct: false, precisionIncomplete: true, specificHint: "Almost: name the equal pieces first (BD = DC), then 'midpoint of BC'." };
+    }
+  }
+  const groups = def.keywordGroups ?? [];
+  const missing = [];
+  for (const group of groups) {
+    const anyTerm = group.terms.some((term) => termMatches(text, term));
+    const allTerms = group.allTerms?.every((term) => termMatches(text, term)) ?? false;
+    if (!anyTerm && !allTerms) missing.push(group);
+  }
+  if (missing.length === 0) return { correct: true, specificHint: null };
+  // One missing element with the rest present = precision, not concept-wrong.
+  if (groups.length >= 2 && missing.length === 1) {
+    return { correct: false, precisionIncomplete: true,
+      specificHint: "Concept is right, precision check: " + missing[0].missingHint + " Add that piece and resubmit; this does not count as a wrong attempt." };
+  }
+  return { correct: false, specificHint: missing[0].missingHint };
 }
 function formatAnswer(def, answer) {
   if (answer.kind === "choice") {
@@ -358,7 +400,8 @@ var SCAFFOLD_FRAME = {
   source: "Make a two-column table: equality | source. Cross out anything that is the goal itself.",
   conclusion: "Use the frame: triangles congruent by ___ → corresponding part ___ → precise conclusion sentence.",
   similarity: "Write k = big length ÷ small length first. Area ratio is k², not k. Then multiply or divide the area.",
-  altitude: "Write CD² = first hypotenuse piece × second hypotenuse piece. Substitute, then take the square root."
+  altitude: "Write CD² = first hypotenuse piece × second hypotenuse piece. Substitute, then take the square root.",
+  quad: "Name the figure first, then list what it forces: opposite sides/angles, diagonals, consecutive angles supplementary."
 };
 function hintLadder(def) {
   return [
@@ -825,9 +868,10 @@ var TRANSFER_BANK = {
     })
   ]
 };
-function transferForQuestion(question) {
-  const candidates = TRANSFER_BANK[question.skill];
-  const seed = [...question.id].reduce((sum, char) => sum + char.charCodeAt(0), 0);
+TRANSFER_BANK.quad = TRANSFER_BANK.conclusion;
+function transferForQuestion(question, variantSeed) {
+  const candidates = TRANSFER_BANK[question.skill] ?? TRANSFER_BANK.conclusion;
+  const seed = [...question.id].reduce((sum, char) => sum + char.charCodeAt(0), 0) + (variantSeed || 0);
   const ordered = candidates.map((_, index) => candidates[(seed + index) % candidates.length]).filter((candidate) => Boolean(candidate));
   return ordered.find((candidate) => candidate.diagram !== question.diagram) ?? ordered[0] ?? question.retest;
 }
@@ -970,7 +1014,7 @@ function buildSummary(attempts, skillMap) {
 `);
   return { nailed, anotherPass, summaryText };
 }
-function buildSequence(selectedPair) {
+function buildSequence(selectedPair, variantSeed) {
   const pairB = selectedPair === "acd-abe";
   const pairLabel = pairB ? "△ACD and △ABE" : "△BCD and △CBE";
   const pairHighlight = pairB ? ["ACD", "ABE"] : ["BCD", "CBE"];
@@ -2394,7 +2438,160 @@ function buildSequence(selectedPair) {
       })
     }
   });
-  return items;
+  return applyVariant(items, variantSeed || 1);
+}
+function seededRng(seed) {
+  let a = (seed >>> 0) || 1;
+  return function () {
+    a |= 0; a = a + 0x6D2B79F5 | 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+function shuffleSeeded(arr, rng) {
+  const out = [...arr];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+function applyVariant(items, seed) {
+  const rng = seededRng(seed * 2654435761);
+  const pick = (arr) => arr[Math.floor(rng() * arr.length)];
+  const questions = items.filter((i) => i.kind === "question").map((i) => i.question);
+  const byId = Object.fromEntries(questions.map((q) => [q.id, q]));
+  // Fresh numbers (retakes differ)
+  const area = pick([[3,5,18],[2,5,12],[3,4,27],[4,6,20],[2,3,20]]);
+  if (byId["area-probe"]) {
+    const q = byId["area-probe"], [a,b,small] = area;
+    q.prompt = `Two similar triangles have corresponding lengths ${a} and ${b}. The smaller area is ${small}. Fill in the area scale and the larger area.`;
+    q.fillBlanks = [
+      { id: "length-numerator", label: "Length scale numerator", inputMode: "numeric", correct: [String(b)] },
+      { id: "length-denominator", label: "Length scale denominator", inputMode: "numeric", correct: [String(a)] },
+      { id: "area-numerator", label: "Area scale numerator", inputMode: "numeric", correct: [String(b*b)] },
+      { id: "area-denominator", label: "Area scale denominator", inputMode: "numeric", correct: [String(a*a)] },
+      { id: "larger-area", label: "Larger area", inputMode: "numeric", correct: [String(small*b*b/(a*a))] }
+    ];
+    q.explanation = `Lengths scale ${a}:${b}, so areas scale ${a*a}:${b*b}. Larger area = ${small} × ${b*b}/${a*a} = ${small*b*b/(a*a)}.`;
+    q.variantId = `area-${a}-${b}-${small}`;
+  }
+  const alt = pick([[4,9],[2,8],[3,12],[5,20],[6,6],[8,18]]);
+  if (byId["altitude-probe"]) {
+    const q = byId["altitude-probe"], [a,b] = alt, cd = Math.sqrt(a*b);
+    q.prompt = `Right triangle ABC has altitude CD to hypotenuse AB. AD = ${a} and DB = ${b}. Fill in the geometric-mean relationship and CD.`;
+    q.diagramLabel = `Right triangle ABC with right angle at C. Altitude CD goes to hypotenuse AB, with AD equal to ${a} and DB equal to ${b}.`;
+    q.fillBlanks = [
+      { id: "first-piece", label: "First hypotenuse piece", inputMode: "numeric", correct: [String(a), String(b)] },
+      { id: "second-piece", label: "Second hypotenuse piece", inputMode: "numeric", correct: [String(b), String(a)] },
+      { id: "product", label: "Product", inputMode: "numeric", correct: [String(a*b)] },
+      { id: "cd", label: "CD", inputMode: "numeric", correct: [String(cd)] }
+    ];
+    q.explanation = `CD² = AD · DB = ${a} · ${b} = ${a*b}, so CD = ${cd}.`;
+    q.variantId = `alt-${a}-${b}`;
+  }
+  const trapArea = pick([5,7,4,9,6]);
+  if (byId["trapezoid-why"]?.retest) {
+    const r = byId["trapezoid-why"].retest;
+    r.prompt = `If △ADE has area ${trapArea} in the same figure, what is the area of trapezoid DBCE?`;
+    r.numericAnswer = trapArea * 3;
+    r.hints = ["The trapezoid is 3× the small triangle.", `3 · ${trapArea} = ${trapArea*3}.`];
+    r.explanation = `The trapezoid has 3× the small area, so 3 · ${trapArea} = ${trapArea*3}.`;
+  }
+  // Shuffle answer options + matching rows seeded; tag variant/difficulty
+  const baseDifficulty = { pair: 3, source: 3, conclusion: 3, similarity: 3, altitude: 3, quad: 2 };
+  for (const q of questions) {
+    q.variantId = q.variantId || `${q.id}-s${seed}`;
+    q.difficulty = baseDifficulty[q.skill] ?? 2;
+    if (q.options) q.options = shuffleSeeded(q.options, rng);
+    if (q.matchingRows) q.matchingRows = shuffleSeeded(q.matchingRows, rng).map((row) => ({ ...row, options: shuffleSeeded(row.options, rng) }));
+    if (q.retest?.options) q.retest.options = shuffleSeeded(q.retest.options, rng);
+    if (q.retest) q.retest.variantId = `${q.retest.id}-s${seed}`;
+  }
+  // Adaptive mix seeded from Dec 30 mastery: sourcing mastered -> swap one
+  // scaffolded source rep for quadrilaterals; conclusions weak -> extra
+  // precision reps; introduce Ch 8 quadrilaterals gradually.
+  const extra = [
+    { kind: "question", question: {
+      id: "quad-angles", sectionTitle: "4b · Quadrilaterals (new)", skill: "quad", eyebrow: "Chapter 8 preview",
+      prompt: pick(["Parallelogram ABCD has ∠A = 68°. What is ∠C, and what is ∠B?",
+                   "Parallelogram PQRS has ∠P = 112°. What is ∠R, and what is ∠Q?"]),
+      setup: "Opposite angles in a parallelogram are equal; consecutive angles are supplementary.",
+      instruction: "Two facts, two numbers. Say which fact gives which angle in your head.",
+      diagram: "parallelogram", diagramLabel: "Parallelogram with diagonal drawn.",
+      type: "choice",
+      options: [
+        opt("opp-supp", "Opposite equal, consecutive adds to 180°", "That is the parallelogram angle package."),
+        opt("all-equal", "All angles equal", "That would be a rectangle."),
+        opt("opp-supp90", "Opposite adds to 180°, consecutive equal", "Swapped."),
+        opt("sum90", "Consecutive adds to 90°", "That is complementary, not supplementary.")
+      ],
+      correctOptionIds: ["opp-supp"],
+      hints: ["Which angles face each other across the parallelogram?", "Opposite equal; neighbors supplementary (180°)."],
+      explanation: "In a parallelogram opposite angles are equal and consecutive angles are supplementary.",
+      success: "Chapter 8, first fact banked.",
+      retest: retest({ id: "quad-angles-retest", skill: "quad", eyebrow: "Same idea, another angle",
+        prompt: "Parallelogram ABCD has ∠A = 75°. What is ∠B?", diagram: "parallelogram",
+        diagramLabel: "Parallelogram ABCD.", type: "number", placeholder: "Degrees", numericAnswer: 105,
+        hints: ["Consecutive angles are supplementary.", "180 − 75 = 105."],
+        explanation: "∠B = 180° − 75° = 105°.", success: "Exactly." })
+    }},
+    { kind: "question", question: {
+      id: "quad-diagonals", sectionTitle: "4b · Quadrilaterals (new)", skill: "quad", eyebrow: "Chapter 8 preview",
+      prompt: "The diagonals of parallelogram ABCD meet at O, with AO = 7. What is AC, and what property did you use?",
+      setup: "Diagonals of a parallelogram bisect each other.",
+      instruction: "Bisect means cut into two equal pieces.",
+      diagram: "parallelogram", diagramLabel: "Parallelogram ABCD with diagonals meeting at O.",
+      type: "choice",
+      options: [
+        opt("14", "AC = 14; diagonals bisect each other", "AO = OC, so AC = 7 + 7."),
+        opt("7", "AC = 7; diagonals are equal", "Equal diagonals is a rectangle fact."),
+        opt("35", "AC = 3.5; diagonals bisect each other", "Bisecting doubles AO to get AC, not halves it."),
+        opt("perp", "AC = 14; diagonals are perpendicular", "Perpendicular diagonals is a rhombus/kite fact.")
+      ],
+      correctOptionIds: ["14"],
+      hints: ["O is the midpoint of AC. If AO = 7, what is OC?", "AO = OC = 7, so AC = 14."],
+      explanation: "Parallelogram diagonals bisect each other, so AO = OC and AC = 14.",
+      success: "Right property, right number.",
+      retest: retest({ id: "quad-diagonals-retest", skill: "quad", eyebrow: "Same idea, another angle",
+        prompt: "Parallelogram diagonals meet at O with BO = 9. What is BD?", diagram: "parallelogram",
+        diagramLabel: "Parallelogram with diagonals meeting at O.", type: "number", placeholder: "BD",
+        numericAnswer: 18, hints: ["BO = OD.", "9 + 9 = 18."],
+        explanation: "BD = BO + OD = 18.", success: "Exactly." })
+    }},
+    { kind: "question", question: {
+      id: "precision-midpoint", sectionTitle: "4b · Say it exactly", skill: "conclusion", eyebrow: "Precision rep",
+      prompt: "M lies on segment PQ and PM = MQ. Write the precise conclusion about M.",
+      setup: "Equal pieces on a segment. Midpoint of what?",
+      instruction: "Your own words are fine. Just be exact about which segment.",
+      diagram: "none", diagramLabel: "Segment PQ with midpoint M.",
+      type: "text", placeholder: "Write the conclusion.", starter: "M is ...",
+      keywordGroups: [
+        { terms: ["midpoint of pq", "midpoint of segment pq", "bisects pq"], missingHint: "Midpoint of what? Name segment PQ." }
+      ],
+      hints: ["Equal pieces PM and MQ on segment PQ.", "M is the midpoint of PQ."],
+      explanation: "M splits PQ into equal pieces, so M is the midpoint of PQ.",
+      success: "Exact. That is the precision habit.",
+      retest: retest({ id: "precision-midpoint-retest", skill: "conclusion", eyebrow: "Same idea, another angle",
+        prompt: "N lies on XY with XN = NY. N is the midpoint of what?", diagram: "none",
+        diagramLabel: "Segment XY with midpoint N.", type: "choice",
+        options: [opt("xy","Segment XY"), opt("xn","Segment XN"), opt("angle","Angle XNY")],
+        correctOptionIds: ["xy"], hints: ["Which whole segment does N split?","XY."],
+        explanation: "N is the midpoint of XY.", success: "Right." })
+    }}
+  ];
+  for (const e of extra) {
+    e.question.variantId = `${e.question.id}-s${seed}`;
+    e.question.difficulty = e.question.skill === "quad" ? 2 : 3;
+    if (e.question.options) e.question.options = shuffleSeeded(e.question.options, rng);
+  }
+  // Drop one mastered sourcing scaffold (ingredient-side) to keep ~35-40 min,
+  // insert extras before the precise checkpoint.
+  let out = items.filter((i) => !(i.kind === "question" && i.question.id === "ingredient-side"));
+  const cpIdx = out.findIndex((i) => i.kind === "checkpoint" && i.id === "checkpoint-precise");
+  out.splice(cpIdx >= 0 ? cpIdx : out.length, 0, ...extra);
+  return out;
 }
 function questionCount(items) {
   return items.filter((item) => item.kind === "question").length;
@@ -2572,7 +2769,7 @@ function fmtSecs(ms) {
   return `${Math.floor(secs / 60)}m ${String(secs % 60).padStart(2, "0")}s`;
 }
 function buildRunTelemetry(run, attempts, events, now) {
-  const sequence = buildSequence(run.selectedPair);
+  const sequence = buildSequence(run.selectedPair, run);
   const questionDefs = sequence.flatMap((item) => item.kind === "question" ? [item.question] : []);
   const skillLabel = new Map(SKILL_DEFS.map((skill) => [skill.id, skill.label]));
   const timeline = [
@@ -2925,13 +3122,36 @@ window.__core = module.exports;
 </script>
 <script>
 "use strict";
-/* Sid's Geometry Training — standalone hosted build (hosted-v1).
+/* Sid's Geometry Training — standalone hosted build (hosted-v2).
    Faithful client-side port of the Muse space: same curriculum, friction
    rules, skill map, summary, and parent dashboard. State lives in
    localStorage on Sid's device; every telemetry event also posts
    fire-and-forget to Supabase (insert-only RLS). */
 var C = window.__core;
-var buildSequence = C.buildSequence, buildSkillMap = C.buildSkillMap,
+var coreBuildSequence = C.buildSequence;
+function buildSequence(selectedPair, run) {
+  var seed = run && run.variantSeed ? run.variantSeed : 1;
+  var items = coreBuildSequence(selectedPair, seed);
+  // Adaptive difficulty from in-session performance: two first-try
+  // successes on a skill step it up; repeated struggles scaffold.
+  if (run && Array.isArray(run.attempts)) {
+    var firstTry = {}, struggles = {};
+    run.attempts.forEach(function (a) {
+      if (a.phase !== "main") return;
+      if (a.outcome === "correct" && a.attemptNumber === 1) firstTry[a.skill] = (firstTry[a.skill] || 0) + 1;
+      if (a.outcome === "incorrect") struggles[a.skill] = (struggles[a.skill] || 0) + 1;
+    });
+    items.forEach(function (item) {
+      if (item.kind !== "question") return;
+      var q = item.question;
+      q.difficulty = q.difficulty || 2;
+      if ((firstTry[q.skill] || 0) >= 2) q.difficulty = Math.min(5, q.difficulty + 1);
+      if ((struggles[q.skill] || 0) >= 3) q.difficulty = Math.max(1, q.difficulty - 1);
+    });
+  }
+  return items;
+}
+var buildSkillMap = C.buildSkillMap,
   buildSummary = C.buildSummary, buildParentReport = C.buildParentReport,
   formatAnswer = C.formatAnswer, hintLadder = C.hintLadder,
   HINT_LEVEL_LABELS = C.HINT_LEVEL_LABELS, questionCount = C.questionCount,
@@ -2950,7 +3170,7 @@ function storageSet(key, value) { try { window.localStorage.setItem(key, value);
 var SUPABASE_URL = "https://dyctysmlmldjbsundqdf.supabase.co";
 var SUPABASE_PUBLISHABLE_KEY = "sb_publishable_ATp4MgvDPkS78bLmycAGIA_NeqihM66";
 var CENTRAL_ENDPOINT = SUPABASE_URL + "/rest/v1/telemetry_events";
-var APP_VERSION = "hosted-v1";
+var APP_VERSION = "hosted-v2";
 var QUEUE_KEY = "sid-geometry-central-queue-v1";
 var MAX_QUEUE = 500, BATCH_SIZE = 50;
 
@@ -3025,6 +3245,10 @@ function enqueueCentral(event) {
       outcome: event.outcome || null,
       correct: event.correct == null ? null : event.correct,
       attempt_number: event.attemptNumber || null,
+      variant_id: event.variantId || null,
+      difficulty: event.difficulty || null,
+      feedback_text: event.feedbackText || null,
+      precision_incomplete: event.precisionIncomplete || null,
       elapsed_ms: event.elapsedMs == null ? null : event.elapsedMs,
       client_ts: new Date(event.at).toISOString()
     };
@@ -3104,9 +3328,9 @@ function phaseForStage(stage) {
   if (stage === "transfer") return "transfer";
   return "main";
 }
-function defForStage(question, stage) {
+function defForStage(question, stage, run) {
   if (stage === "retest") return question.retest;
-  if (stage === "transfer") return transferForQuestion(question);
+  if (stage === "transfer") return transferForQuestion(question, run && run.variantSeed);
   return question;
 }
 function tokensUsed(run, attempts) {
@@ -3215,9 +3439,9 @@ function buildHelp(run, attempts, item) {
     attemptsMade: run.stage === "question" ? run.attemptsCurrent : run.cycleAttempts,
     hintLevel: run.hintLevel,
     hintLabel: run.hintLevel > 0 ? (HINT_LEVEL_LABELS[run.hintLevel - 1] || null) : null,
-    nextHintAvailable: answerStage && nextHintAvailable(run, defForStage(item.question, run.stage), attempts, item.question.id),
+    nextHintAvailable: answerStage && nextHintAvailable(run, defForStage(item.question, run.stage, run), attempts, item.question.id),
     nextHintLabel: run.hintLevel < MAX_HINT_LEVEL ? (HINT_LEVEL_LABELS[run.hintLevel] || null) : null,
-    hintLockedReason: answerStage ? hintLockedReason(run, defForStage(item.question, run.stage), attempts, item.question.id) : null,
+    hintLockedReason: answerStage ? hintLockedReason(run, defForStage(item.question, run.stage, run), attempts, item.question.id) : null,
     repairStep: repairStep, repairLoops: run.repairLoops
   });
   if (run.stage === "retest" || run.stage === "transfer") {
@@ -3258,7 +3482,7 @@ function buildHelp(run, attempts, item) {
   });
 }
 function buildSession(run) {
-  var sequence = buildSequence(run ? run.selectedPair : null);
+  var sequence = buildSequence(run ? run.selectedPair : null, run);
   var total = questionCount(sequence);
   if (!run) {
     return {
@@ -3278,7 +3502,7 @@ function buildSession(run) {
   var questionNumber = Math.min(total, completed + (run.status === "completed" ? 0 : 1));
   var question = null;
   if (item && item.kind === "question" && run.status !== "completed") {
-    question = toPublicQuestion(defForStage(item.question, run.stage));
+    question = toPublicQuestion(defForStage(item.question, run.stage, run));
   }
   var checkpoint = item && item.kind === "checkpoint" && run.stage === "checkpoint"
     ? { title: item.title, body: item.body, nextLabel: item.nextLabel } : null;
@@ -3316,7 +3540,9 @@ function recordEvent(run, eventType, opts) {
   enqueueCentral({
     eventType: eventType, runUuid: run.runUuid, localRunId: run.id,
     questionId: opts.questionId || null, phase: opts.phase || null,
-    skill: opts.skill || null, detail: opts.detail || null, at: at
+    skill: opts.skill || null, detail: opts.detail || null, at: at,
+    variantId: opts.variantId || null, difficulty: opts.difficulty || null,
+    feedbackText: opts.feedbackText || null
   });
 }
 function recordAttempt(run, fields) {
@@ -3327,12 +3553,14 @@ function recordAttempt(run, fields) {
     questionId: fields.questionId, phase: fields.phase, skill: fields.skill,
     detail: fields.outcome, answerText: fields.answerText, outcome: fields.outcome,
     correct: fields.outcome === "correct" ? true : fields.outcome === "incorrect" ? false : null,
-    attemptNumber: fields.attemptNumber, elapsedMs: fields.elapsedMs, at: fields.createdAt
+    attemptNumber: fields.attemptNumber, elapsedMs: fields.elapsedMs, at: fields.createdAt,
+    variantId: fields.variantId || null, difficulty: fields.difficulty || null,
+    precisionIncomplete: fields.outcome === "precision_incomplete" ? true : null
   });
 }
 function touch(run) { run.updatedAt = Date.now(); run.lastActivityAt = Date.now(); }
 function currentQuestionContext(run) {
-  var item = currentItem(buildSequence(run.selectedPair), run);
+  var item = currentItem(buildSequence(run.selectedPair, run), run);
   return {
     questionId: item && item.kind === "question" ? item.question.id : null,
     phase: phaseForStage(run.stage),
@@ -3347,6 +3575,8 @@ function createRun() {
     runUuid: (isTestContext() ? "probe-" : "") + randomId(),
     status: "active", currentIndex: 0, stage: "question",
     tellMeTokensUsed: 0, selectedPair: null,
+    variantSeed: Math.floor(Math.random() * 1000000000) + 1,
+    masterySeed: { pair: 6/7, source: 1, conclusion: 6/9, similarity: 1/2, altitude: 1, quad: 0 },
     lastFeedbackTitle: null, lastFeedbackBody: null, lastFeedbackTone: null,
     startedAt: now, updatedAt: now, currentShownAt: now, lastActivityAt: now,
     completedAt: null, attempts: [], events: []
@@ -3354,11 +3584,11 @@ function createRun() {
   s.runs.push(run);
   if (s.runs.length > 20) s.runs = s.runs.slice(s.runs.length - 20);
   recordEvent(run, "session_started", { at: now });
-  var first = buildSequence(null)[0];
+  var first = buildSequence(null, run)[0];
   if (first && first.kind === "question") {
     recordEvent(run, "question_shown", {
       questionId: first.question.id, phase: "main", skill: first.question.skill,
-      detail: "hosted_v1", at: now
+      detail: "hosted_v2", at: now
     });
   }
   saveStore();
@@ -3438,11 +3668,11 @@ function submitAnswer(answer) {
   if (run.stage !== "question" && run.stage !== "retest" && run.stage !== "transfer") {
     throw new Error("This step does not take an answer.");
   }
-  var sequence = buildSequence(run.selectedPair);
+  var sequence = buildSequence(run.selectedPair, run);
   var item = currentItem(sequence, run);
   if (!item || item.kind !== "question") throw new Error("No current question is available.");
   var phase = phaseForStage(run.stage);
-  var def = defForStage(item.question, run.stage);
+  var def = defForStage(item.question, run.stage, run);
   var answeredAt = Date.now();
   var eventContext = { questionId: item.question.id, phase: phase, skill: item.question.skill, at: answeredAt };
 
@@ -3472,13 +3702,36 @@ function submitAnswer(answer) {
     }));
   }
   var attemptElapsedMs = run.currentShownAt ? Math.max(0, answeredAt - run.currentShownAt) : null;
+  if (result.precisionIncomplete && !result.correct) {
+    recordAttempt(run, {
+      questionId: item.question.id, phase: phase, skill: item.question.skill,
+      answerText: answerText, outcome: "precision_incomplete",
+      attemptNumber: attemptNumber, createdAt: answeredAt, elapsedMs: attemptElapsedMs,
+      variantId: def.variantId || item.question.variantId || null,
+      difficulty: def.difficulty || item.question.difficulty || null
+    });
+    run.pendingSpecificHint = result.specificHint;
+    run.notice = result.specificHint;
+    run.lastAnswerText = null;
+    touch(run); saveStore();
+    return buildSession(run);
+  }
   recordAttempt(run, {
     questionId: item.question.id, phase: phase, skill: item.question.skill,
     answerText: answerText, outcome: result.correct ? "correct" : "incorrect",
-    attemptNumber: attemptNumber, createdAt: answeredAt, elapsedMs: attemptElapsedMs
+    attemptNumber: attemptNumber, createdAt: answeredAt, elapsedMs: attemptElapsedMs,
+    variantId: def.variantId || item.question.variantId || null,
+    difficulty: def.difficulty || item.question.difficulty || null
   });
 
   if (result.correct && phase === "main") {
+    var xpGain = 10 + (def.difficulty || item.question.difficulty || 2) * 5 +
+      (attemptNumber === 1 ? 15 : attemptNumber === 2 ? 5 : 0);
+    run.streak = attemptNumber === 1 ? (run.streak || 0) + 1 : 0;
+    if (run.streak >= 3) xpGain += 10;
+    awardXp(run, item.question.skill, xpGain,
+      attemptNumber === 1 ? "first-try" : "solved");
+    recordEvent(run, "xp_awarded", Object.assign({}, eventContext, { detail: String(xpGain) }));
     recordEvent(run, "question_completed", eventContext);
     if (item.question.id === "choose-pair" && answer.optionId) run.selectedPair = answer.optionId;
     run.stage = "feedback";
@@ -3487,12 +3740,15 @@ function submitAnswer(answer) {
     run.thinkStartedAt = null; run.thinkRemainingMs = null;
     run.notice = null;
     run.lastFeedbackTitle = attemptNumber === 1 ? "Nailed it, Sid." : "That landed.";
-    run.lastFeedbackBody = attemptNumber > 1
-      ? "You worked through the hint ladder and got it. " + def.success : def.success;
+    run.lastFeedbackBody = (attemptNumber > 1
+      ? "You worked through the hint ladder and got it. " + def.success : def.success) +
+      (run.lastXpGain ? "  +" + run.lastXpGain.amount + " XP (" + run.lastXpGain.reason + ")." : "") +
+      (run.pendingLevelUp ? "  " + run.pendingLevelUp : "");
+    run.pendingLevelUp = null; run.lastXpGain = null;
     run.lastFeedbackTone = attemptNumber === 1 ? "success" : "supported";
   } else if (result.correct && phase === "retest" && told) {
     recordEvent(run, "retest_passed", eventContext);
-    recordEvent(run, "transfer_shown", Object.assign({}, eventContext, { phase: "transfer", detail: "hosted_v1" }));
+    recordEvent(run, "transfer_shown", Object.assign({}, eventContext, { phase: "transfer", detail: "hosted_v2" }));
     run.stage = "transfer";
     Object.assign(run, resetCycleFields());
     run.currentShownAt = answeredAt;
@@ -3509,6 +3765,7 @@ function submitAnswer(answer) {
     run.lastFeedbackBody = def.success;
     run.lastFeedbackTone = "supported";
   } else if (result.correct && phase === "transfer") {
+    awardXp(run, item.question.skill, 25, "transfer");
     recordEvent(run, "transfer_passed", eventContext);
     recordEvent(run, "question_completed", eventContext);
     run.stage = "feedback";
@@ -3519,6 +3776,7 @@ function submitAnswer(answer) {
     run.lastFeedbackBody = def.success + " That closes the told question. It earns no skill credit, but you proved the idea twice after the explanation.";
     run.lastFeedbackTone = "supported";
   } else if (phase === "main") {
+    run.streak = 0;
     var attemptsCurrent = run.attemptsCurrent + 1;
     var cycleAttempts = run.cycleAttempts + 1;
     var probe = Object.assign({}, run, { attemptsCurrent: attemptsCurrent, cycleAttempts: cycleAttempts });
@@ -3595,10 +3853,10 @@ function requestHint() {
   if (run.stage !== "question" && run.stage !== "retest" && run.stage !== "transfer") {
     throw new Error("Hints belong to the current question.");
   }
-  var item = currentItem(buildSequence(run.selectedPair), run);
+  var item = currentItem(buildSequence(run.selectedPair, run), run);
   if (!item || item.kind !== "question") throw new Error("No current question is available.");
   var phase = phaseForStage(run.stage);
-  var def = defForStage(item.question, run.stage);
+  var def = defForStage(item.question, run.stage, run);
   var priorAttempts = attemptsLike(run);
   if (!nextHintAvailable(run, def, priorAttempts, item.question.id)) {
     run.notice = run.hintLevel >= MAX_HINT_LEVEL
@@ -3629,7 +3887,7 @@ function requestHint() {
 
 function requestTellMe() {
   var run = requireActiveRun();
-  var item = currentItem(buildSequence(run.selectedPair), run);
+  var item = currentItem(buildSequence(run.selectedPair, run), run);
   if (!item || item.kind !== "question") throw new Error("No current question is available.");
   var context = { questionId: item.question.id, phase: phaseForStage(run.stage), skill: item.question.skill };
   if (run.stage !== "question") {
@@ -3675,7 +3933,7 @@ function cancelTellMeTimer() {
 function revealAnswer(stuckSentenceRaw) {
   var run = requireActiveRun();
   if (run.stage !== "question") throw new Error("Tell-me is only for the main question. Repair loops back to hints.");
-  var item = currentItem(buildSequence(run.selectedPair), run);
+  var item = currentItem(buildSequence(run.selectedPair, run), run);
   if (!item || item.kind !== "question") throw new Error("No current question is available.");
   var context = { questionId: item.question.id, phase: "main", skill: item.question.skill };
   var lockedReason = tellLockedReason(run);
@@ -3731,7 +3989,7 @@ function revealAnswer(stuckSentenceRaw) {
 function flagForAppa(stuckSentenceRaw) {
   var run = requireActiveRun();
   if (run.stage !== "question") throw new Error("Only the main question can be flagged. Repair loops back to hints.");
-  var item = currentItem(buildSequence(run.selectedPair), run);
+  var item = currentItem(buildSequence(run.selectedPair, run), run);
   if (!item || item.kind !== "question") throw new Error("No current question is available.");
   var context = { questionId: item.question.id, phase: "main", skill: item.question.skill };
   var lockedReason = tellLockedReason(run);
@@ -3771,13 +4029,31 @@ function flagForAppa(stuckSentenceRaw) {
   return buildSession(run);
 }
 
+function submitFeedback(text, source, category) {
+  var run = latestRun();
+  var clean = String(text || "").trim();
+  if (!clean) throw new Error("Write or say a little feedback first.");
+  if (run) {
+    recordEvent(run, "sid_feedback", Object.assign({}, currentQuestionContext(run), {
+      detail: (category || "idea") + ":" + (source || "typed"), feedbackText: clean
+    }));
+    var prof2 = loadProfile(); prof2.feedbackCount = (prof2.feedbackCount || 0) + 1; saveProfile(prof2);
+    touch(run); saveStore();
+  } else {
+    enqueueCentral({
+      eventType: "sid_feedback", runUuid: (isTestContext() ? "probe-" : "") + randomId(),
+      localRunId: null, detail: (category || "idea") + ":" + (source || "typed"), feedbackText: clean, at: Date.now()
+    });
+  }
+  return buildSession(run);
+}
 function advanceSession() {
   var run = requireActiveRun();
-  var sequence = buildSequence(run.selectedPair);
+  var sequence = buildSequence(run.selectedPair, run);
   if (run.stage === "explanation") {
     var now = Date.now();
     var context = currentQuestionContext(run);
-    recordEvent(run, "retest_shown", Object.assign({}, context, { phase: "retest", detail: "hosted_v1", at: now }));
+    recordEvent(run, "retest_shown", Object.assign({}, context, { phase: "retest", detail: "hosted_v2", at: now }));
     run.stage = "retest";
     run.retestAttempts = 0;
     run.transferAttempts = 0;
@@ -3804,6 +4080,24 @@ function advanceSession() {
     run.currentShownAt = null;
     run.lastFeedbackTitle = null; run.lastFeedbackBody = null; run.lastFeedbackTone = null;
     run.completedAt = doneAt;
+    try {
+      var prof = loadProfile();
+      var mainAttempts = run.attempts.filter(function (a) { return a.phase === "main"; });
+      var qids = {};
+      mainAttempts.forEach(function (a) { qids[a.questionId] = true; });
+      var totalQ = Object.keys(qids).length || 1;
+      var firstTry = mainAttempts.filter(function (a) { return a.outcome === "correct" && a.attemptNumber === 1; }).length;
+      var pct = Math.round(firstTry / totalQ * 100);
+      var timeMs = doneAt - run.startedAt;
+      var tokensUnused = TELL_ME_TOKENS_TOTAL - tokensUsed(run, attemptsLike(run));
+      run.finalStats = { firstTryPct: pct, timeMs: timeMs, tokensUnused: tokensUnused, xpEarned: run.xpEarned || 0 };
+      prof.sessions += 1;
+      if (prof.bestFirstTryPct === null || pct > prof.bestFirstTryPct) prof.bestFirstTryPct = pct;
+      if (prof.bestTimeMs === null || timeMs < prof.bestTimeMs) prof.bestTimeMs = timeMs;
+      if (prof.bestTokensUnused === null || tokensUnused > prof.bestTokensUnused) prof.bestTokensUnused = tokensUnused;
+      saveProfile(prof);
+      recordEvent(run, "session_stats", { detail: JSON.stringify(run.finalStats), at: doneAt });
+    } catch (e) {}
     touch(run); saveStore();
     return buildSession(run);
   }
@@ -3814,7 +4108,7 @@ function advanceSession() {
   } else if (next && next.kind === "question") {
     recordEvent(run, "question_shown", {
       questionId: next.question.id, phase: "main", skill: next.question.skill,
-      detail: "hosted_v1", at: at
+      detail: "hosted_v2", at: at
     });
   }
   run.currentIndex = nextIndex;
@@ -4003,6 +4297,83 @@ function diagramSvg(diagram, highlight, label) {
   return '<svg viewBox="0 0 400 360" role="img" aria-label="' + esc(label) + '">' + inner + "</svg>";
 }
 
+/* ---------------- Gamer profile: XP, levels, streaks ---------------- */
+var PROFILE_KEY = "sid-geometry-profile-v1";
+var SKILL_LABELS = { pair: "Pair Choice", source: "Ingredient Sourcing", conclusion: "Precise Conclusions",
+  similarity: "Similarity + Area", altitude: "Altitude", quad: "Quadrilaterals" };
+function loadProfile() {
+  var prof = null;
+  try { var raw = storageGet(PROFILE_KEY); prof = raw ? JSON.parse(raw) : null; } catch (e) {}
+  if (!prof || typeof prof.xp !== "number") {
+    prof = { xp: 0, sessions: 0, bestFirstTryPct: null, bestTimeMs: null, bestTokensUnused: null,
+      skillXp: {}, unlocked: [], lastLevel: 1, feedbackCount: 0, ratings: [] };
+  }
+  return prof;
+}
+function saveProfile(prof) { storageSet(PROFILE_KEY, JSON.stringify(prof)); }
+function levelForXp(xp) { return Math.floor(Math.sqrt(xp / 100)) + 1; }
+function xpForLevel(level) { return 100 * (level - 1) * (level - 1); }
+function skillLevelForXp(xp) { return Math.min(10, Math.floor(Math.sqrt((xp || 0) / 40)) + 1); }
+function awardXp(run, skill, amount, reason) {
+  var prof = loadProfile();
+  var beforeLevel = levelForXp(prof.xp);
+  var beforeSkill = skillLevelForXp(prof.skillXp[skill] || 0);
+  prof.xp += amount;
+  prof.skillXp[skill] = (prof.skillXp[skill] || 0) + amount;
+  var afterLevel = levelForXp(prof.xp);
+  var afterSkill = skillLevelForXp(prof.skillXp[skill]);
+  run.xpEarned = (run.xpEarned || 0) + amount;
+  run.lastXpGain = { amount: amount, reason: reason, skill: skill };
+  if (afterSkill > beforeSkill) {
+    run.levelUps = run.levelUps || [];
+    run.levelUps.push({ skill: skill, level: afterSkill });
+    var unlock = SKILL_LABELS[skill] + " Tier " + afterSkill + " unlocked: harder variants, less scaffolding";
+    if (prof.unlocked.indexOf(unlock) < 0) prof.unlocked.push(unlock);
+    run.pendingLevelUp = "LEVEL UP! " + SKILL_LABELS[skill] + " is now Level " + afterSkill + ". " + unlock + ".";
+    recordEvent(run, "level_up", { skill: skill, detail: "skill_level_" + afterSkill });
+  }
+  if (afterLevel > beforeLevel) {
+    run.pendingLevelUp = "LEVEL UP! You are now Geometry Level " + afterLevel + ".";
+    recordEvent(run, "level_up", { detail: "overall_level_" + afterLevel });
+  }
+  saveProfile(prof);
+  return prof;
+}
+function xpBarHtml() {
+  var prof = loadProfile();
+  var level = levelForXp(prof.xp);
+  var cur = xpForLevel(level), next = xpForLevel(level + 1);
+  var pct = Math.min(100, Math.round((prof.xp - cur) / Math.max(1, next - cur) * 100));
+  var run = latestRun();
+  var streak = run && run.streak ? run.streak : 0;
+  return '<div class="xp-wrap" aria-label="Your level and XP">' +
+    '<div class="row-between"><p class="small black">⭐ Geometry Level ' + level + '</p>' +
+    '<p class="small bold dim">' + prof.xp + ' XP · ' + (next - prof.xp) + ' to Level ' + (level + 1) +
+    (streak >= 2 ? ' · 🔥 ' + streak + ' first-try streak' : '') + '</p></div>' +
+    '<div class="progress-track" role="progressbar" aria-label="XP progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + pct + '">' +
+    '<div class="progress-fill" style="width:' + pct + '%"></div></div></div>';
+}
+function changelogHtml() {
+  return '<section class="card card-tight mt6" aria-label="Your feedback shipped">' +
+    '<h2 style="font-size:1.25rem;font-weight:900">🛠 Your feedback shipped</h2>' +
+    '<p class="dim mt2" style="line-height:1.6">You are a co-builder of this app, Sid. Changes you caused:</p>' +
+    '<ul class="tight mt3">' +
+    '<li><strong>v2:</strong> Trapezoid checker loosened — correct math in your own words now passes, because you flagged it.</li>' +
+    '<li><strong>v2:</strong> Fresh questions every run — new numbers, shuffled choices, new quadrilateral levels, because you said they repeated.</li>' +
+    '<li><strong>v2:</strong> XP, levels, streaks, and beat-your-last-run, so progress sticks between sessions.</li>' +
+    '<li><strong>v2:</strong> This feedback system itself. Rate the session at the end and pitch one idea.</li>' +
+    '</ul></section>';
+}
+function beatLastRunHtml() {
+  var prof = loadProfile();
+  if (prof.bestFirstTryPct === null) {
+    return '<p class="dim mt3" style="line-height:1.6">First run on the new system: set the record. Next time, beat yourself — first-try %, time, and tokens unused.</p>';
+  }
+  return '<p class="dim mt3" style="line-height:1.6">Beat your last run: best first-try ' + prof.bestFirstTryPct +
+    '% · best time ' + Math.round((prof.bestTimeMs || 0) / 60000) + ' min · most tokens unused ' +
+    (prof.bestTokensUnused === null ? "—" : prof.bestTokensUnused) + ' of 3.</p>';
+}
+
 /* ---------------- UI ---------------- */
 var session = null;
 var showParent = false;
@@ -4010,7 +4381,8 @@ var serverError = "";
 var ui = {
   selectedOption: "", selections: {}, values: {}, text: "", numberValue: "",
   localError: "", stuckSentence: "", showFlagPanel: false,
-  confirmRestart: false, copyStatus: "", questionKey: ""
+  confirmRestart: false, copyStatus: "", questionKey: "",
+  feedbackOpen: false, feedbackText: "", feedbackStatus: "", feedbackListening: false, feedbackCategory: "idea", rating: 0
 };
 var parent = { pin: "", report: null, selectedRunId: null, error: "" };
 var thinkInterval = null;
@@ -4020,7 +4392,7 @@ function tokensHtml(help) {
     '<span class="spent">' + "●".repeat(help.tokensUsed) + "</span></span>";
 }
 function progressHeader(s, withPause) {
-  return '<div class="progress-wrap"><div class="row-between"><div>' +
+  return xpBarHtml() + '<div class="progress-wrap"><div class="row-between"><div>' +
     '<p class="small bold" style="color:var(--coral)">' + esc(s.progress.sectionTitle) + "</p>" +
     '<p class="small dim">Question ' + s.progress.questionNumber + " of " + s.progress.total +
     " · " + s.progress.percent + "% through</p>" +
@@ -4056,14 +4428,15 @@ function startScreen(s) {
     "<p>One question at a time. Guess before you ask for help; a genuine try unlocks the next hint level: nudge, stronger hint, then scaffold.</p>" +
     "<p>Keep scratch paper beside you and sketch the figure when the prompt says to.</p>" +
     "<p>Tell-me is for when you are truly stuck. It unlocks only after attempts and the full hint ladder, costs one of 3 tokens and a think minute, and you will redo a similar question right after. It earns no skill credit.</p>" +
-    "<p>The full session is about 35 minutes, with checkpoints where you can pause and resume later.</p>" +
+    "<p>The full session is about 35–40 minutes, fresh questions every run, with a breather checkpoint where you can pause and resume later. There is a Feedback button if anything feels unfair or boring.</p>" +
     "<p>At the end you will get a summary you can show Appa.</p></div>" +
+    beatLastRunHtml() +
     '<button type="button" class="btn-primary btn-block btn-auto mt7" data-action="start">Start the session</button>' +
     '<p class="small dim mt4">Your progress saves as you go on this device.</p></section>' +
     '<div class="grid"><section class="diagram-panel" aria-label="Preview diagram">' +
     diagramSvg("isosceles-midpoints", ["BCD", "CBE"],
       "Isosceles triangle ABC with midpoints D and E. Segments CD and BE are highlighted.") +
-    "</section>" + skillMapHtml(s.skillMap, true) + "</div></div>";
+    "</section>" + skillMapHtml(s.skillMap, true) + "</div></div>" + xpBarHtml() + changelogHtml();
 }
 function pausedScreen(s) {
   var restart = ui.confirmRestart
@@ -4113,7 +4486,25 @@ function endScreen(s) {
     '<button type="button" class="btn-secondary" data-action="copy-summary">Copy summary</button></div>' +
     (ui.copyStatus ? '<p class="small mt3" style="font-weight:600;color:var(--teal)" role="status">' + esc(ui.copyStatus) + "</p>" : "") +
     '<p class="proof-serif summary-text">' + esc(summary.summaryText) + "</p>" +
-    '<div class="row mt6">' + restart + "</div></section></div>";
+    '<div class="row mt6">' + restart + "</div></section>" +
+    '<section class="card card-tight"><h2 style="font-size:1.25rem;font-weight:900">⭐ Level summary</h2>' +
+    xpBarHtml() + beatLastRunHtml() +
+    '<p class="dim mt3" style="line-height:1.6">Skill levels: ' +
+    Object.keys(SKILL_LABELS).map(function (k) {
+      return SKILL_LABELS[k] + " Lv " + skillLevelForXp(loadProfile().skillXp[k] || 0);
+    }).join(" · ") + '</p>' +
+    (loadProfile().unlocked.length ? '<p class="dim mt2" style="line-height:1.6">Unlocked: ' +
+      esc(loadProfile().unlocked.slice(-3).join("; ")) + '</p>' : '') + '</section>' +
+    '<section class="card card-tight"><h2 style="font-size:1.25rem;font-weight:900">Rate this session, co-builder</h2>' +
+    '<p class="lead mt3">How was it? And pitch one idea to make it better. Good ideas ship, with your name on the changelog.</p>' +
+    '<div class="row mt4" role="radiogroup" aria-label="Rate this session">' +
+    [1,2,3,4,5].map(function (n) {
+      return '<button type="button" class="btn-quiet" data-action="rate" data-rating="' + n + '" aria-label="' + n + ' stars">' +
+        (ui.rating >= n ? "★" : "☆") + '</button>';
+    }).join("") + '</div>' +
+    '<label class="field-label" for="sid-feedback">One idea to make it better</label>' +
+    '<textarea id="sid-feedback" rows="3" placeholder="Your idea…">' + esc(ui.feedbackText) + '</textarea>' +
+    '<button type="button" class="btn-primary mt4" data-action="send-rating">Send rating + idea</button></section></div>';
 }
 
 function stuckDraftKey() {
@@ -4563,6 +4954,27 @@ function resetUiForQuestion() {
   if (draftKey) draft = storageGet(draftKey) || "";
   ui.stuckSentence = draft;
 }
+function feedbackPanelHtml() {
+  if (!ui.feedbackOpen && !ui.feedbackStatus) return "";
+  var voiceOk = !!(window.SpeechRecognition || window.webkitSpeechRecognition);
+  return '<section class="card card-tight mt6" aria-label="Feedback for Appa and Kevin">' +
+    '<h2 style="font-size:1.25rem;font-weight:900">Feedback for Appa/Kevin</h2>' +
+    '<p class="dim mt2" style="line-height:1.6">What was too easy, too hard, or annoying? What should we change? Type it' +
+    (voiceOk ? ' or tap the mic and say it.' : '.') + '</p>' +
+    (ui.feedbackStatus ? '<p class="bold mt3" role="status" style="color:var(--teal)">' + esc(ui.feedbackStatus) + '</p>' : '') +
+    '<div class="row mt3" role="radiogroup" aria-label="Feedback category">' +
+    ["too easy","too hard","confusing","bug","idea"].map(function (cat) {
+      return '<button type="button" class="btn-quiet" data-action="feedback-cat" data-cat="' + cat + '"' +
+        (ui.feedbackCategory === cat ? ' style="font-weight:900;text-decoration:underline"' : '') + '>' + cat + '</button>';
+    }).join("") + '</div>' +
+    '<label class="field-label" for="sid-feedback">Your feedback</label>' +
+    '<textarea id="sid-feedback" rows="3" placeholder="e.g. The trapezoid checker was unfair / more kite questions please">' +
+    esc(ui.feedbackText) + '</textarea>' +
+    '<div class="row mt4"><button type="button" class="btn-primary" data-action="send-feedback">Send feedback</button>' +
+    (voiceOk ? '<button type="button" class="btn-secondary" data-action="voice-feedback">' +
+      (ui.feedbackListening ? 'Listening… tap to stop' : '🎤 Say it') + '</button>' : '') +
+    '<button type="button" class="btn-quiet" data-action="toggle-feedback">Close</button></div></section>';
+}
 function render() {
   resetUiForQuestion();
   var root = document.getElementById("app");
@@ -4579,7 +4991,9 @@ function render() {
     else if (session.status === "completed") html += endScreen(session);
     else if (session.stage === "checkpoint") html += checkpointScreen(session);
     else html += questionScreen(session);
-    html += '<footer><button type="button" class="btn-quiet" data-action="show-parent">For Appa</button></footer>';
+    html += feedbackPanelHtml();
+    html += '<footer><button type="button" class="btn-secondary" data-action="toggle-feedback">Feedback for Appa/Kevin</button> ' +
+      '<button type="button" class="btn-quiet" data-action="show-parent">For Appa</button></footer>';
   }
   root.innerHTML = html;
   syncThinkTimer();
@@ -4718,6 +5132,42 @@ document.addEventListener("click", function (event) {
       render();
     }
   }
+  else if (action === "feedback-cat") { ui.feedbackCategory = el.getAttribute("data-cat"); render(); }
+  else if (action === "rate") { ui.rating = Number(el.getAttribute("data-rating")); render(); }
+  else if (action === "send-rating") {
+    var idea = ui.feedbackText.trim();
+    try {
+      submitFeedback("Rating " + ui.rating + "/5. One idea: " + (idea || "(none)"), "end-of-session", "idea");
+      ui.feedbackText = ""; ui.feedbackStatus = "Thanks, Sid — rating and idea sent. Co-builder credit earned.";
+      ui.feedbackOpen = true;
+    } catch (e) { ui.feedbackStatus = e.message; }
+    render();
+  }
+  else if (action === "toggle-feedback") { ui.feedbackOpen = !ui.feedbackOpen; ui.feedbackStatus = ""; render(); }
+  else if (action === "send-feedback") {
+    var fb = ui.feedbackText.trim();
+    if (!fb) { ui.feedbackStatus = "Write a little first, then send."; render(); return; }
+    try { submitFeedback(fb, ui.feedbackSource || "typed", ui.feedbackCategory); ui.feedbackText = ""; ui.feedbackOpen = true;
+      ui.feedbackStatus = "Thanks, Sid — feedback sent to Appa/Kevin. We read every word."; }
+    catch (e) { ui.feedbackStatus = e.message; }
+    render();
+  }
+  else if (action === "voice-feedback") {
+    var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) { ui.feedbackStatus = "Voice is not available in this browser; typing works."; render(); return; }
+    if (ui.feedbackListening && window.__sidRec) { window.__sidRec.stop(); return; }
+    var rec = new SR(); window.__sidRec = rec;
+    rec.lang = "en-US"; rec.interimResults = false;
+    ui.feedbackListening = true; render();
+    rec.onresult = function (ev) {
+      var said = ev.results[0][0].transcript;
+      ui.feedbackText = (ui.feedbackText ? ui.feedbackText + " " : "") + said;
+      ui.feedbackSource = "voice";
+    };
+    rec.onend = function () { ui.feedbackListening = false; render(); };
+    rec.onerror = function () { ui.feedbackListening = false; ui.feedbackStatus = "Mic did not work; typing is fine."; render(); };
+    rec.start();
+  }
   else if (action === "show-parent") { showParent = true; render(); }
   else if (action === "back-to-session") { showParent = false; render(); }
   else if (action === "lock") {
@@ -4747,7 +5197,8 @@ document.addEventListener("submit", function (event) {
 });
 document.addEventListener("input", function (event) {
   var el = event.target;
-  if (el.id === "numeric-answer") { ui.numberValue = el.value; ui.localError = ""; }
+  if (el.id === "sid-feedback") { ui.feedbackText = el.value; }
+  else if (el.id === "numeric-answer") { ui.numberValue = el.value; ui.localError = ""; }
   else if (el.id === "sentence-answer") { ui.text = el.value; ui.localError = ""; }
   else if (el.id === "parent-pin") { parent.pin = el.value; parent.error = ""; }
   else if (el.id === "stuck-sentence" || el.id === "flag-stuck-sentence") {
@@ -4799,4 +5250,4 @@ render();
 </body>
 </html>
 
-<!-- build test -->
+<!-- hosted-v2 build retrigger -->
