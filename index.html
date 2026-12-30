@@ -175,7 +175,7 @@ textarea,select{width:100%;border:1px solid var(--border);border-radius:12px;pad
 
 <section class="card card-tight mt6" aria-label="Feedback for Appa and Kevin">
 <h2 style="font-size:1.25rem;font-weight:900">🛠 Feedback for Appa/Kevin</h2>
-<p class="dim mt2" style="line-height:1.6">Too easy, too hard, confusing, a bug, or an idea for the next module — send it. Your last two notes shipped as v2.</p>
+<p class="dim mt2" style="line-height:1.6">Too easy, too hard, confusing, a bug, or an idea for the next module — send it. Your notes shipped as v2, and v3 fixed the area checker because you called it: reduced fractions like 3/2 now count, diagram numbers match the question. You were right, the computer was wrong.</p>
 <div class="mt4" style="display:grid;gap:.75rem">
 <label class="small bold">Category
 <select id="fb-cat"><option value="idea">Idea</option><option value="too_easy">Too easy</option><option value="too_hard">Too hard</option><option value="confusing">Confusing</option><option value="bug">Bug</option></select></label>
@@ -227,7 +227,7 @@ textarea,select{width:100%;border:1px solid var(--border);border-radius:12px;pad
     var status=document.getElementById("fb-status");
     if(!text){status.textContent="Write something first — even one line helps.";return;}
     var test=isTest();
-    var payload={app_version:"hosted-v2",learner:"Sid",detail:"hub_feedback:"+document.getElementById("fb-cat").value,
+    var payload={app_version:"hosted-v3",learner:"Sid",detail:"hub_feedback:"+document.getElementById("fb-cat").value,
       feedback_text:text,client_ts:new Date().toISOString()};
     if(test)payload.test=true;
     status.textContent="Sending...";
