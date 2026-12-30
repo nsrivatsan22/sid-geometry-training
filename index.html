@@ -3178,7 +3178,8 @@ function isTestContext() {
   try {
     if (new URLSearchParams(window.location.search).has("central_test")) return true;
     var host = window.location.hostname;
-    return host !== "github.io" && !host.endsWith(".github.io");
+    var productionHosts = ["geometry.srivatsan.me", "nsrivatsan22.github.io"];
+    return productionHosts.indexOf(host) === -1;
   } catch (e) { return true; }
 }
 function randomId() {
