@@ -3187,7 +3187,7 @@ window.__core = module.exports;
 </script>
 <script>
 "use strict";
-/* Sid's Geometry Training — standalone hosted build (hosted-v3).
+/* Sid's Geometry Training — standalone hosted build (hosted-v4).
    Faithful client-side port of the Muse space: same curriculum, friction
    rules, skill map, summary, and parent dashboard. State lives in
    localStorage on Sid's device; every telemetry event also posts
@@ -3196,6 +3196,40 @@ var C = window.__core;
 var coreBuildSequence = C.buildSequence;
 function buildSequence(selectedPair, run) {
   var seed = run && run.variantSeed ? run.variantSeed : 1;
+  var mode = run && run.mode ? run.mode : null;
+  if (mode && mode !== "legacy") {
+    var bank = hardBank(seed);
+    var picked;
+    if (mode === "boss") {
+      picked = bank.slice(0, 18);
+    } else {
+      var topic = TOPICS.filter(function (t) { return t.id === mode; })[0];
+      var skill = topic ? topic.skill : null;
+      var focused = bank.filter(function (i) { return i.question.skill === skill; });
+      var rest = bank.filter(function (i) { return i.question.skill !== skill; });
+      picked = focused.concat(rest).slice(0, 9);
+    }
+    var out = [];
+    picked.forEach(function (item, idx) {
+      if (idx > 0 && idx % 6 === 0) {
+        out.push({ kind: "checkpoint", id: "checkpoint-boss-" + idx, sectionTitle: "Checkpoint",
+          title: "Boss checkpoint, Sid.", body: "Hard questions banked. Pause here if you want; your place and XP are saved. Topic explorer is below if you want to switch quests.",
+          nextLabel: "Keep going" });
+      }
+      out.push(item);
+    });
+    // In-session step-up: one first-try success raises difficulty/XP tier.
+    if (run && Array.isArray(run.attempts)) {
+      var ft = {};
+      run.attempts.forEach(function (a) {
+        if (a.phase === "main" && a.outcome === "correct" && a.attemptNumber === 1) ft[a.skill] = (ft[a.skill] || 0) + 1;
+      });
+      out.forEach(function (item) {
+        if (item.kind === "question" && (ft[item.question.skill] || 0) >= 1) item.question.difficulty = 5;
+      });
+    }
+    return out;
+  }
   var items = coreBuildSequence(selectedPair, seed);
   // Adaptive difficulty from in-session performance: two first-try
   // successes on a skill step it up; repeated struggles scaffold.
@@ -3235,7 +3269,7 @@ function storageSet(key, value) { try { window.localStorage.setItem(key, value);
 var SUPABASE_URL = "https://dyctysmlmldjbsundqdf.supabase.co";
 var SUPABASE_PUBLISHABLE_KEY = "sb_publishable_ATp4MgvDPkS78bLmycAGIA_NeqihM66";
 var CENTRAL_ENDPOINT = SUPABASE_URL + "/rest/v1/telemetry_events";
-var APP_VERSION = "hosted-v3";
+var APP_VERSION = "hosted-v4";
 var QUEUE_KEY = "sid-geometry-central-queue-v1";
 var MAX_QUEUE = 500, BATCH_SIZE = 50;
 
@@ -3641,6 +3675,7 @@ function createRun() {
     runUuid: (isTestContext() ? "probe-" : "") + randomId(),
     status: "active", currentIndex: 0, stage: "question",
     tellMeTokensUsed: 0, selectedPair: null,
+    mode: storageGet(MODE_KEY) || "boss",
     variantSeed: Math.floor(Math.random() * 1000000000) + 1,
     masterySeed: { pair: 6/7, source: 1, conclusion: 6/9, similarity: 1/2, altitude: 1, quad: 0 },
     lastFeedbackTitle: null, lastFeedbackBody: null, lastFeedbackTone: null,
@@ -4371,13 +4406,16 @@ function diagramSvg(diagram, highlight, label, data) {
 /* ---------------- Gamer profile: XP, levels, streaks ---------------- */
 var PROFILE_KEY = "sid-geometry-profile-v1";
 var SKILL_LABELS = { pair: "Pair Choice", source: "Ingredient Sourcing", conclusion: "Precise Conclusions",
-  similarity: "Similarity + Area", altitude: "Altitude", quad: "Quadrilaterals" };
+  similarity: "Similarity + Area", altitude: "Altitude", quad: "Quadrilaterals", circles: "Circles" };
 function loadProfile() {
   var prof = null;
   try { var raw = storageGet(PROFILE_KEY); prof = raw ? JSON.parse(raw) : null; } catch (e) {}
   if (!prof || typeof prof.xp !== "number") {
-    prof = { xp: 0, sessions: 0, bestFirstTryPct: null, bestTimeMs: null, bestTokensUnused: null,
-      skillXp: {}, unlocked: [], lastLevel: 1, feedbackCount: 0, ratings: [] };
+    // Seeded from demonstrated Dec 30-31, 2026 mastery so a fresh
+    // device/browser does not reset Sid to Level 1 warm-ups.
+    prof = { xp: 2000, sessions: 2, bestFirstTryPct: 86, bestTimeMs: null, bestTokensUnused: null,
+      skillXp: { pair: 420, source: 420, conclusion: 520, similarity: 220, altitude: 160, quad: 180, circles: 0 },
+      unlocked: ["Boss Mode unlocked: hard mixed questions"], lastLevel: 5, feedbackCount: 0, ratings: [] };
   }
   return prof;
 }
@@ -4435,6 +4473,7 @@ function changelogHtml() {
     '<li><strong>v2:</strong> This feedback system itself. Rate the session at the end and pitch one idea.</li>' +
     '<li><strong>v2.1:</strong> New home at math.srivatsan.me — geometry is the first module, more unlock as you level up.</li>' +
     '<li><strong>v3:</strong> Area checker fixed because you called it — reduced fractions like 3/2 now count, and diagram numbers match the question. You were right, the computer was wrong.</li>' +
+    '<li><strong>v4:</strong> Boss Mode + topic explorer, because you and Appa said the questions were way too easy and topics/level-ups were not actually available. New runs are 18 hard multi-step questions by default, every topic below is playable, and Circles Ch 12 preview is unlocked.</li>' +
     '</ul></section>';
 }
 function beatLastRunHtml() {
@@ -4445,6 +4484,314 @@ function beatLastRunHtml() {
   return '<p class="dim mt3" style="line-height:1.6">Beat your last run: best first-try ' + prof.bestFirstTryPct +
     '% · best time ' + Math.round((prof.bestTimeMs || 0) / 60000) + ' min · most tokens unused ' +
     (prof.bestTokensUnused === null ? "—" : prof.bestTokensUnused) + ' of 3.</p>';
+}
+
+
+/* ---------------- v4: Boss Mode, topic explorer, hard bank ----------------
+   Dec 31, 2026: Sid burned through 15/15 first-try in ~8 minutes because
+   the fixed sequence re-served mastered questions; "difficulty" was only
+   an XP label. v4 makes new runs Boss Mode by default: multi-step hard
+   bank, topic quests, visible topic map. Existing in-progress runs keep
+   their legacy sequence so progress is preserved on refresh. */
+var MODE_KEY = "sid-geometry-mode-v4";
+var TOPICS = [
+  { id: "boss", label: "👑 Boss Run", skill: null, req: "Geometry Level 4+", blurb: "18 hard mixed questions. The default now. ~35 min." },
+  { id: "pair", label: "Pair Choice", skill: "pair", req: "Unlocked", blurb: "Work backwards from the goal, harder figures." },
+  { id: "source", label: "Ingredient Sourcing", skill: "source", req: "Unlocked", blurb: "Every equality needs a source. No free ingredients." },
+  { id: "conclusion", label: "Precise Conclusions", skill: "conclusion", req: "Unlocked", blurb: "CPCTC chains, say exactly what follows." },
+  { id: "similarity", label: "Similarity + Area", skill: "similarity", req: "Unlocked", blurb: "Scale factors squared, reverse problems, trapezoids." },
+  { id: "altitude", label: "Altitude", skill: "altitude", req: "Unlocked", blurb: "Geometric mean, legs, reverse-engineering pieces." },
+  { id: "quad", label: "Quadrilaterals Ch 8", skill: "quad", req: "Unlocked", blurb: "Parallelograms, rhombus, kite, trapezoid, midsegment." },
+  { id: "circles", label: "Circles Ch 12 preview", skill: "circles", req: "Geometry Level 4+ · unlocked for you", blurb: "Central/inscribed angles, tangent, chord, arc." }
+];
+function hopt(id, label) { return { id: id, label: label }; }
+function hq(o) {
+  o.sectionTitle = o.sectionTitle || "Boss Mode";
+  o.diagram = o.diagram || "none";
+  o.diagramLabel = o.diagramLabel || o.prompt;
+  o.difficulty = o.difficulty || 5;
+  o.variantId = o.id + "-v4";
+  o.retest = o.retest || {
+    id: o.id + "-retest", skill: o.skill, eyebrow: "Repair check",
+    prompt: o.retestPrompt || o.prompt, diagram: "none", diagramLabel: o.prompt,
+    type: o.type, options: o.options, correctOptionIds: o.correctOptionIds,
+    numericAnswer: o.numericAnswer, fillBlanks: o.fillBlanks, ratioPairs: o.ratioPairs,
+    keywordGroups: o.keywordGroups, placeholder: o.placeholder, starter: o.starter,
+    hints: o.hints, explanation: o.explanation, success: "Earned back.",
+    variantId: o.id + "-retest-v4", difficulty: o.difficulty
+  };
+  return { kind: "question", question: o };
+}
+function hardBank(seed) {
+  var rngState = (seed * 2654435761) >>> 0 || 7;
+  function rnd() { rngState = (rngState + 0x6D2B79F5) | 0; var t = Math.imul(rngState ^ rngState >>> 15, 1 | rngState); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }
+  function pick(a) { return a[Math.floor(rnd() * a.length)]; }
+  var sim = pick([[4, 10, 24], [6, 15, 40], [5, 15, 18], [8, 12, 36]]); // a,b,smallArea -> k=b/a
+  var simK = sim[1] / sim[0], simBig = sim[2] * simK * simK;
+  var alt = pick([[3, 27], [4, 16], [8, 18], [5, 45]]); var altCd = Math.sqrt(alt[0] * alt[1]);
+  var quadA = pick([64, 73, 118, 57]);
+  var circ = pick([84, 96, 128, 74]);
+  var bank = [
+    hq({ id: "boss-pair-overlap", skill: "pair", eyebrow: "Boss · Pair Choice",
+      prompt: "Quadrilateral ABCD has AB = CD and AD = CB. Goal: prove ∠B = ∠D. Which pair, which postulate, and what is the shared ingredient?",
+      setup: "Sketch it. The goal angles live in different triangles; find the diagonal that puts them there.",
+      instruction: "Three decisions in one: pair, postulate, shared side.", type: "choice",
+      options: [hopt("a", "△ABC and △CDA by SSS, shared side AC"), hopt("b", "△ABC and △CDA by SAS, shared side AC"),
+        hopt("c", "△ABD and △CDB by SSS, shared side BD"), hopt("d", "△ABC and △ADC by ASA, shared side AC")],
+      correctOptionIds: ["a"],
+      hints: ["∠B is in △ABC. ∠D is in △CDA. What side do those triangles share?", "Both pairs of opposite sides are given equal, plus AC = CA. Count the side equalities."],
+      explanation: "△ABC ≅ △CDA by SSS (AB=CD, BC=DA, AC shared), so ∠B = ∠D by CPCTC. △ABD/△CDB also works by SSS, but option c pairs the wrong goal angles first; the clean goal-first pair is ABC/CDA.",
+      success: "Goal-first, SSS, shared side named. Boss level." }),
+    hq({ id: "boss-pair-median", skill: "pair", eyebrow: "Boss · Pair Choice",
+      prompt: "In △ABC, M is the midpoint of BC and AM is drawn. You know AB = AC. Goal: prove AM bisects ∠A. What is the full proof skeleton?",
+      setup: "No diagram. Sketch and label before choosing.", instruction: "Pair + postulate + conclusion step.", type: "choice",
+      options: [hopt("a", "△ABM ≅ △ACM by SSS (AB=AC, BM=CM, AM shared), then CPCTC gives ∠BAM = ∠CAM"),
+        hopt("b", "△ABM ≅ △ACM by SAS using ∠B = ∠C, then CPCTC"),
+        hopt("c", "△ABM ≅ △ACM by HL, then CPCTC"),
+        hopt("d", "AM is a median so it automatically bisects the angle, no triangles needed")],
+      correctOptionIds: ["a"],
+      hints: ["You are not given ∠B = ∠C in this problem, even though it is true. Use only given + midpoint + shared.", "Three side equalities are sitting there."],
+      explanation: "SSS from AB=AC, BM=CM (midpoint), AM shared; CPCTC gives the angle equality, which is exactly 'AM bisects ∠A'.",
+      success: "You resisted using a true-but-not-given fact. That is proof discipline." }),
+    hq({ id: "boss-pair-two-step", skill: "pair", eyebrow: "Boss · Pair Choice",
+      prompt: "Parallelogram ABCD, diagonal AC. First prove △ABC ≅ △CDA. Then a point E on AB and F on CD with AE = CF. Goal: prove CE = AF. Which pair is step two?",
+      setup: "Two proofs chained. Step one's CPCTC output becomes step two's ingredient.",
+      instruction: "Choose step two's pair and postulate.", type: "choice",
+      options: [hopt("a", "△CBE and △ADF by SAS, using BC = AD from step one"),
+        hopt("b", "△AEC and △CFA by SSS, using AE = CF"),
+        hopt("c", "△ABC and △CDA again by ASA"),
+        hopt("d", "△EDF and △EFB by SAS")],
+      correctOptionIds: ["a"],
+      hints: ["CE lives in △CBE and △AEC. AF lives in △ADF and △AFC. Which pairing uses facts you already own?", "EB = AB − AE and FD = CD − CF, and AB = CD, so EB = FD. Angles B and D are equal from step one."],
+      explanation: "△CBE ≅ △ADF by SAS: BC=AD (step one CPCTC), ∠B=∠D, EB=FD by subtraction. Then CE=AF by CPCTC.",
+      success: "Chained proofs. That is the real game." }),
+    hq({ id: "boss-source-match", skill: "source", eyebrow: "Boss · Sourcing",
+      prompt: "Match every ingredient to its source. Figure: AB ∥ CD, AD ∥ BC, diagonal AC, M midpoint of AC.",
+      setup: "Four ingredients, four sources. One source is a trap if you grab it for the wrong row.",
+      instruction: "Match all four before checking.", type: "matching",
+      matchingRows: [
+        { id: "r1", label: "∠BAC = ∠DCA", correctOptionId: "alt", options: [hopt("alt", "Alternate interior angles, AB ∥ CD"), hopt("vert", "Vertical angles"), hopt("mid", "Midpoint definition"), hopt("shared", "Shared side")] },
+        { id: "r2", label: "∠BCA = ∠DAC", correctOptionId: "alt2", options: [hopt("alt2", "Alternate interior angles, AD ∥ BC"), hopt("alt", "Alternate interior angles, AB ∥ CD"), hopt("cpctc", "CPCTC"), hopt("given", "Given")] },
+        { id: "r3", label: "AM = MC", correctOptionId: "mid", options: [hopt("mid", "Midpoint definition"), hopt("shared", "Shared side"), hopt("vert", "Vertical angles"), hopt("alt", "Alternate interior angles")] },
+        { id: "r4", label: "AC = CA", correctOptionId: "shared", options: [hopt("shared", "Reflexive / shared side"), hopt("mid", "Midpoint definition"), hopt("given", "Given"), hopt("cpctc", "CPCTC")] }
+      ],
+      hints: ["Each parallel pair owns one alternate-interior pair. Which transversal?", "M only speaks about AM and MC. AC = CA needs no figure at all."],
+      explanation: "AB∥CD gives ∠BAC=∠DCA; AD∥BC gives ∠BCA=∠DAC; midpoint gives AM=MC; AC=CA is reflexive.",
+      success: "Every ingredient sourced, no hand-waving." }),
+    hq({ id: "boss-source-trap", skill: "source", eyebrow: "Boss · Sourcing",
+      prompt: "Goal: prove △PQR ≅ △SRQ given PQ = SR and PR = SQ. A classmate writes '∠P = ∠S by CPCTC' as an ingredient. What is wrong, and what completes the proof?",
+      setup: "Spot the circular reasoning.", instruction: "Name the error and the correct third ingredient.", type: "choice",
+      options: [hopt("a", "CPCTC only works after congruence is proven; the third ingredient is QR = RQ shared, giving SSS"),
+        hopt("b", "Nothing is wrong; CPCTC can be used any time"),
+        hopt("c", "The error is using SSS; it should be ASA with ∠P = ∠S given"),
+        hopt("d", "∠P = ∠S comes from vertical angles")],
+      correctOptionIds: ["a"],
+      hints: ["CPCTC is an output of congruent triangles, never an input.", "What side do △PQR and △SRQ share?"],
+      explanation: "Using CPCTC before proving congruence is circular. PQ=SR, PR=SQ, QR shared gives SSS; only then does CPCTC give ∠P=∠S.",
+      success: "Circular reasoning spotted. Examiners love that trap." }),
+    hq({ id: "boss-source-chain", skill: "source", eyebrow: "Boss · Sourcing",
+      prompt: "E and F are midpoints of AB and AC in isosceles △ABC (AB = AC). Prove EF ∥ BC. Which fact do you need first, and where does it come from?",
+      setup: "Midsegment theorem is the destination; what feeds it?", instruction: "Choose the first sourced fact.", type: "choice",
+      options: [hopt("a", "AE = AF, because halves of equal sides AB and AC are equal; then AE/AB = AF/AC = 1/2"),
+        hopt("b", "∠AEF = ∠B by CPCTC from △AEF ≅ △ABC"),
+        hopt("c", "EF = BC because E and F are midpoints"),
+        hopt("d", "∠A is shared, so the triangles are congruent by SAS")],
+      correctOptionIds: ["a"],
+      hints: ["△AEF is similar to △ABC, not congruent. What ratio do the midpoints create?", "AE is half of AB; AF is half of AC; AB = AC."],
+      explanation: "AE=AF as halves of equal sides, ratio 1/2 on both sides with shared ∠A gives similarity, so corresponding angles equal and EF ∥ BC. EF = ½BC, not BC.",
+      success: "Similarity, not congruence. Precision about which tool." }),
+    hq({ id: "boss-concl-chain", skill: "conclusion", eyebrow: "Boss · Conclusions",
+      prompt: "You proved △ABC ≅ △DEF with A↔D, B↔E, C↔F, and BC = 9, ∠A = 40°, ∠E = 65°. Write every conclusion that follows: ∠F, EF, and ∠D. Show your angle arithmetic.",
+      setup: "Correspondence order is the whole game. Sketch the mapping.", instruction: "Write it in your own words, all three values with reasons.", type: "text",
+      placeholder: "∠F = ... because ...; EF = ...; ∠D = ...", starter: "∠F = ",
+      keywordGroups: [
+        { terms: ["75"], missingHint: "∠F: angles sum to 180, and ∠C corresponds to ∠F. ∠C = 180 − 40 − 65." },
+        { terms: ["ef = 9", "ef equals 9", "ef is 9", "ef=9"], missingHint: "EF corresponds to BC." },
+        { terms: ["∠d = 40", "angle d = 40", "d = 40", "∠d equals 40"], missingHint: "∠D corresponds to ∠A." }
+      ],
+      hints: ["Map first: A→D, B→E, C→F. ∠E = 65 means ∠B = 65.", "∠C = 180 − 40 − 65 = 75, and ∠F = ∠C. EF = BC = 9. ∠D = ∠A = 40."],
+      explanation: "∠B=∠E=65°, ∠C=180−40−65=75° so ∠F=75°; EF=BC=9; ∠D=∠A=40°, all by CPCTC with the stated correspondence.",
+      success: "Full CPCTC harvest, correspondence respected." }),
+    hq({ id: "boss-concl-midpoint", skill: "conclusion", eyebrow: "Boss · Conclusions",
+      prompt: "Diagonals of quadrilateral PQRS intersect at O. You proved △POQ ≅ △ROS and △POS ≅ △ROQ. Write the precise conclusion about O and both diagonals.",
+      setup: "Two congruences, one point. What does O do to PR and QS?", instruction: "Exact sentence, name both diagonals.", type: "text",
+      placeholder: "O is ...", starter: "O is ",
+      keywordGroups: [
+        { terms: ["midpoint of pr", "bisects pr", "po = or", "po equals or"], missingHint: "From △POQ ≅ △ROS, PO corresponds to RO. Say what O is for diagonal PR." },
+        { terms: ["midpoint of qs", "bisects qs", "qo = os", "qo equals os"], missingHint: "Now the other diagonal: QO corresponds to SO." }
+      ],
+      hints: ["CPCTC twice: PO = RO and QO = SO.", "O is the midpoint of PR and the midpoint of QS; the diagonals bisect each other."],
+      explanation: "PO=RO and QO=SO by CPCTC, so O is the midpoint of both diagonals: they bisect each other, the parallelogram signature.",
+      success: "That sentence is how you prove a quadrilateral is a parallelogram." }),
+    hq({ id: "boss-concl-exterior", skill: "conclusion", eyebrow: "Boss · Conclusions",
+      prompt: "In △ABC, ∠A = 35° and the exterior angle at C is 110°. Find ∠B and ∠ACB, and state the theorem that gives ∠B in one step.",
+      setup: "Exterior angle theorem: exterior = sum of the two remote interiors.", instruction: "Two numbers plus the theorem name.", type: "choice",
+      options: [hopt("a", "∠B = 75° by exterior angle theorem (110 − 35); ∠ACB = 70° supplementary"),
+        hopt("b", "∠B = 110° by exterior angle theorem; ∠ACB = 35°"),
+        hopt("c", "∠B = 55°; ∠ACB = 90°"),
+        hopt("d", "∠B = 75°; ∠ACB = 110° vertical angles")],
+      correctOptionIds: ["a"],
+      hints: ["Exterior at C equals ∠A + ∠B. Solve for ∠B.", "∠ACB sits on a straight line with its exterior angle."],
+      explanation: "110 = 35 + ∠B so ∠B = 75°; ∠ACB = 180 − 110 = 70°.",
+      success: "One-step theorem, used cleanly." }),
+    hq({ id: "boss-sim-reverse", skill: "similarity", eyebrow: "Boss · Similarity",
+      prompt: "Two similar triangles have areas 50 and 18. The side corresponding to a side of length 15 in the larger triangle is what length in the smaller? Give the exact value.",
+      setup: "Reverse direction: areas first, then unsquare. Scratch paper.",
+      instruction: "Area ratio → length ratio → side. Watch the direction.", type: "number", placeholder: "Length",
+      numericAnswer: 9,
+      hints: ["Area ratio larger:smaller = 50:18 = 25:9. Length ratio is the square root.", "Lengths scale 5:3, so smaller side = 15 × 3/5 = 9."],
+      explanation: "Area ratio 25:9 gives length ratio 5:3; 15 × 3/5 = 9.",
+      success: "Reverse similarity handled. Most people square when they should unsquare." }),
+    hq({ id: "boss-sim-variant", skill: "similarity", eyebrow: "Boss · Similarity",
+      prompt: "Similar triangles have corresponding lengths " + sim[0] + " and " + sim[1] + ". The smaller area is " + sim[2] + ". Find the larger area, and the perimeter ratio smaller:larger as a reduced fraction.",
+      setup: "Two answers, one scale factor. Reduced fractions count.",
+      instruction: "Fill both blanks.", type: "fill",
+      fillBlanks: [
+        { id: "big-area", label: "Larger area", inputMode: "numeric", correct: [String(simBig)] },
+        { id: "perim", label: "Perimeter ratio smaller:larger (as a fraction)", inputMode: "numeric", correct: [String(sim[0] / sim[1])] }
+      ],
+      hints: ["Length scale k = " + sim[1] + "/" + sim[0] + " = " + simK + ". Areas scale by k²; perimeters scale by k, not k².",
+        "Larger area = " + sim[2] + " × " + (simK * simK) + " = " + simBig + ". Perimeter ratio = " + sim[0] + "/" + sim[1] + " reduced."],
+      explanation: "k = " + simK + ", area scale k² = " + (simK * simK) + ", larger area " + simBig + "; perimeters scale by k so smaller:larger = " + sim[0] + ":" + sim[1] + ".",
+      success: "Areas square, perimeters don't. That distinction is the boss fight." }),
+    hq({ id: "boss-sim-trapezoid-hard", skill: "similarity", eyebrow: "Boss · Similarity",
+      prompt: "In △ABC, D on AB and E on AC with DE ∥ BC and AD:DB = 2:1. Area of △ADE is 20. Find area of trapezoid DBCE and area of △ABC.",
+      setup: "AD is 2/3 of AB, not half. That changes everything from the old problem.",
+      instruction: "Fill both areas.", type: "fill",
+      fillBlanks: [
+        { id: "trap", label: "Area of trapezoid DBCE", inputMode: "numeric", correct: ["25"] },
+        { id: "whole", label: "Area of △ABC", inputMode: "numeric", correct: ["45"] }
+      ],
+      hints: ["Length scale small:big = 2:3, so area scale = 4:9. △ADE is 4 parts = 20.", "One part = 5. Whole = 9 parts = 45. Trapezoid = 45 − 20 = 25."],
+      explanation: "Area ratio 4:9; △ADE=20 means 5 per part, △ABC=45, trapezoid=25.",
+      success: "You didn't fall for the old 3× pattern. New ratio, new answer." }),
+    hq({ id: "boss-alt-variant", skill: "altitude", eyebrow: "Boss · Altitude",
+      prompt: "Right triangle ABC, right angle at C, altitude CD to hypotenuse AB. AD = " + alt[0] + " and DB = " + alt[1] + ". Find CD and AC.",
+      setup: "CD is the geometric mean of the pieces. AC is the geometric mean of AD and the whole hypotenuse.",
+      instruction: "Fill both lengths.", type: "fill",
+      fillBlanks: [
+        { id: "cd", label: "CD", inputMode: "numeric", correct: [String(altCd)] },
+        { id: "ac", label: "AC", inputMode: "numeric", correct: [String(Math.sqrt(alt[0] * (alt[0] + alt[1])))] }
+      ],
+      hints: ["CD² = AD·DB = " + alt[0] + "·" + alt[1] + ". For AC: AC² = AD·AB and AB = " + (alt[0] + alt[1]) + ".",
+        "CD = √" + (alt[0] * alt[1]) + " = " + altCd + ". AC² = " + alt[0] + "·" + (alt[0] + alt[1]) + " = " + (alt[0] * (alt[0] + alt[1])) + "."],
+      explanation: "CD²=" + (alt[0] * alt[1]) + " so CD=" + altCd + "; AC²=AD·AB=" + (alt[0] * (alt[0] + alt[1])) + " so AC=√" + (alt[0] * (alt[0] + alt[1])) + " (decimal counts).",
+      success: "Both geometric-mean relationships, not just the famous one." }),
+    hq({ id: "boss-alt-reverse", skill: "altitude", eyebrow: "Boss · Altitude",
+      prompt: "Altitude to the hypotenuse is CD = 12. One hypotenuse piece is AD = 9. Find DB and the hypotenuse AB.",
+      setup: "Reverse-engineer the pieces from the altitude.", instruction: "Fill both.", type: "fill",
+      fillBlanks: [
+        { id: "db", label: "DB", inputMode: "numeric", correct: ["16"] },
+        { id: "ab", label: "AB", inputMode: "numeric", correct: ["25"] }
+      ],
+      hints: ["CD² = AD·DB, so 144 = 9·DB.", "DB = 16, AB = 9 + 16 = 25. Notice the 9-12-15 and 12-16-20 triangles hiding inside."],
+      explanation: "DB = 144/9 = 16; AB = 25.",
+      success: "Reverse altitude, clean." }),
+    hq({ id: "boss-alt-similar", skill: "altitude", eyebrow: "Boss · Altitude",
+      prompt: "Right △ABC, altitude CD to hypotenuse. Which similarity statement is correct, and what proportion does it give for CD?",
+      setup: "Correspondence order matters. Sketch and mark the right angles and shared acute angles.",
+      instruction: "Pick the correct pairing + proportion.", type: "choice",
+      options: [hopt("a", "△ACD ~ △CBD, giving AD/CD = CD/DB"),
+        hopt("b", "△ACD ~ △BCD, giving AD/BC = CD/BD"),
+        hopt("c", "△ABC ~ △ACD only; the other small triangle is not similar"),
+        hopt("d", "△ACD ≅ △CBD, giving AD = CD")],
+      correctOptionIds: ["a"],
+      hints: ["Both small triangles are similar to the big one, so they are similar to each other. Match the acute angles.", "∠A in △ACD matches ∠BCD in △CBD. Write the correspondence in order."],
+      explanation: "△ACD ~ △CBD (AA), so AD/CD = CD/DB, which cross-multiplies to CD² = AD·DB. The altitude theorem is similarity in disguise.",
+      success: "You see where the formula comes from. That is mastery." }),
+    hq({ id: "boss-quad-variant", skill: "quad", eyebrow: "Boss · Quadrilaterals",
+      prompt: "Parallelogram ABCD has ∠A = " + quadA + "° and diagonal AC drawn. Find ∠B, ∠C, and ∠D.",
+      setup: "Opposite equal, consecutive supplementary. Three angles, two facts.",
+      instruction: "Fill all three.", type: "fill",
+      fillBlanks: [
+        { id: "b", label: "∠B (degrees)", inputMode: "numeric", correct: [String(180 - quadA)] },
+        { id: "c", label: "∠C (degrees)", inputMode: "numeric", correct: [String(quadA)] },
+        { id: "d", label: "∠D (degrees)", inputMode: "numeric", correct: [String(180 - quadA)] }
+      ],
+      hints: ["∠C faces ∠A across the parallelogram.", "∠B and ∠D are consecutive to ∠A: 180 − " + quadA + "."],
+      explanation: "∠C=∠A=" + quadA + "°; ∠B=∠D=180−" + quadA + "=" + (180 - quadA) + "°.",
+      success: "Full angle package, no hesitation." }),
+    hq({ id: "boss-quad-rhombus", skill: "quad", eyebrow: "Boss · Quadrilaterals",
+      prompt: "Rhombus PQRS has diagonals PR = 16 and QS = 12 intersecting at O. Find side PQ and the area of the rhombus.",
+      setup: "Rhombus diagonals bisect each other at right angles. Sketch the right triangle at O.",
+      instruction: "Fill both.", type: "fill",
+      fillBlanks: [
+        { id: "side", label: "PQ", inputMode: "numeric", correct: ["10"] },
+        { id: "area", label: "Area", inputMode: "numeric", correct: ["96"] }
+      ],
+      hints: ["PO = 8, QO = 6, right angle at O. PQ is the hypotenuse.", "Area of a rhombus = half the product of the diagonals: ½·16·12."],
+      explanation: "PQ = √(8²+6²) = 10; area = ½(16)(12) = 96.",
+      success: "Diagonal properties plus Pythagoras plus area formula. Chained." }),
+    hq({ id: "boss-quad-midsegment", skill: "quad", eyebrow: "Boss · Quadrilaterals",
+      prompt: "Trapezoid ABCD with AB ∥ CD, AB = 10, CD = 22. M and N are midpoints of the legs. Find MN, and if the height is 7, the area.",
+      setup: "Midsegment = average of the bases. Area = midsegment × height.",
+      instruction: "Fill both.", type: "fill",
+      fillBlanks: [
+        { id: "mn", label: "MN", inputMode: "numeric", correct: ["16"] },
+        { id: "area", label: "Area", inputMode: "numeric", correct: ["112"] }
+      ],
+      hints: ["MN = (10 + 22)/2.", "Area = MN × height = 16 × 7."],
+      explanation: "MN = 16; area = ½(10+22)(7) = 112.",
+      success: "Midsegment doing double duty." }),
+    hq({ id: "boss-circ-inscribed", skill: "circles", eyebrow: "Boss · Circles preview",
+      prompt: "Points A, B, C are on a circle with center O. Central angle ∠AOB = " + circ + "°. Point C is on the major arc AB. Find inscribed angle ∠ACB, and the measure of major arc AB.",
+      setup: "Inscribed angle = half the central angle on the same chord. Major arc = 360 − minor arc.",
+      instruction: "Fill both, in degrees.", type: "fill",
+      fillBlanks: [
+        { id: "insc", label: "∠ACB (degrees)", inputMode: "numeric", correct: [String(circ / 2)] },
+        { id: "major", label: "Major arc AB (degrees)", inputMode: "numeric", correct: [String(360 - circ)] }
+      ],
+      hints: ["Minor arc AB equals the central angle, " + circ + "°. Inscribed angle intercepting it is half.", "Major arc = 360 − " + circ + "."],
+      explanation: "∠ACB = ½(" + circ + ") = " + (circ / 2) + "°; major arc AB = " + (360 - circ) + "°.",
+      success: "Chapter 12, first boss down." }),
+    hq({ id: "boss-circ-tangent", skill: "circles", eyebrow: "Boss · Circles preview",
+      prompt: "From point P outside a circle, tangent PA touches at A and secant PBC crosses the circle. PA = 12 and PB = 8. Find PC and BC.",
+      setup: "Tangent-secant power: PA² = PB·PC. Sketch it.",
+      instruction: "Fill both.", type: "fill",
+      fillBlanks: [
+        { id: "pc", label: "PC", inputMode: "numeric", correct: ["18"] },
+        { id: "bc", label: "BC", inputMode: "numeric", correct: ["10"] }
+      ],
+      hints: ["144 = 8·PC.", "PC = 18, and BC = PC − PB."],
+      explanation: "PC = 144/8 = 18; BC = 18 − 8 = 10.",
+      success: "Power of a point. That is real Ch 12 ammunition." }),
+    hq({ id: "boss-circ-chord", skill: "circles", eyebrow: "Boss · Circles preview",
+      prompt: "Chord AB is 16 long. The perpendicular distance from center O to chord AB is 6. Find the radius. Then: is a chord of length 22 possible in this circle? Answer radius first, then yes/no in the second blank.",
+      setup: "Perpendicular from center bisects the chord. Right triangle: half-chord, distance, radius.",
+      instruction: "Fill both blanks.", type: "fill",
+      fillBlanks: [
+        { id: "radius", label: "Radius", inputMode: "numeric", correct: ["10"] },
+        { id: "possible", label: "Chord of 22 possible? (yes/no)", inputMode: "text", correct: ["no"] }
+      ],
+      hints: ["Half the chord is 8. Radius² = 8² + 6².", "Diameter is 20. No chord can beat the diameter."],
+      explanation: "Radius = √(64+36) = 10; diameter 20 < 22, so no.",
+      success: "Chord, radius, and a sanity check. Complete." })
+  ];
+  // Seeded shuffle so Boss Run order is fresh each run.
+  for (var i = bank.length - 1; i > 0; i--) {
+    var j = Math.floor(rnd() * (i + 1)); var tmp = bank[i]; bank[i] = bank[j]; bank[j] = tmp;
+  }
+  return bank;
+}
+function topicExplorerHtml() {
+  var prof = loadProfile();
+  var level = levelForXp(prof.xp);
+  var cards = TOPICS.map(function (t) {
+    var skillLv = t.skill ? skillLevelForXp(prof.skillXp[t.skill] || 0) : level;
+    return '<div class="summary-box" style="text-align:left">' +
+      '<h3 class="bold">' + esc(t.label) + '</h3>' +
+      '<p class="small dim mt2">' + esc(t.blurb) + '</p>' +
+      '<p class="small bold mt2" style="color:var(--teal)">' + esc(t.req) +
+      (t.skill ? ' · your level ' + skillLv : ' · you are Level ' + level) + '</p>' +
+      '<button type="button" class="btn-secondary mt3" data-action="topic-start" data-topic="' + t.id + '">Play ' +
+      esc(t.label.replace(/^👑 /, "")) + '</button></div>';
+  }).join("");
+  return '<section class="card card-tight mt6" aria-label="Topic explorer">' +
+    '<h2 style="font-size:1.25rem;font-weight:900">🗺 Topic explorer — pick your quest</h2>' +
+    '<p class="dim mt2" style="line-height:1.6">Everything below is unlocked and playable now. ' +
+    'Boss Run is the default session: hard mixed questions at your level, no warm-up laps. ' +
+    'Topic quests are 9 hard questions focused on one skill. Starting a quest begins a fresh run; your XP and levels carry over.</p>' +
+    '<div class="grid cols-2 mt4" style="gap:1rem">' + cards + '</div></section>';
 }
 
 /* ---------------- UI ---------------- */
@@ -4504,12 +4851,12 @@ function startScreen(s) {
     "<p>The full session is about 35–40 minutes, fresh questions every run, with a breather checkpoint where you can pause and resume later. There is a Feedback button if anything feels unfair or boring.</p>" +
     "<p>At the end you will get a summary you can show Appa.</p></div>" +
     beatLastRunHtml() +
-    '<button type="button" class="btn-primary btn-block btn-auto mt7" data-action="start">Start the session</button>' +
+    '<button type="button" class="btn-primary btn-block btn-auto mt7" data-action="topic-start" data-topic="boss">Start Boss Run</button>' +
     '<p class="small dim mt4">Your progress saves as you go on this device.</p></section>' +
     '<div class="grid"><section class="diagram-panel" aria-label="Preview diagram">' +
     diagramSvg("isosceles-midpoints", ["BCD", "CBE"],
       "Isosceles triangle ABC with midpoints D and E. Segments CD and BE are highlighted.") +
-    "</section>" + skillMapHtml(s.skillMap, true) + "</div></div>" + xpBarHtml() + changelogHtml();
+    "</section>" + skillMapHtml(s.skillMap, true) + "</div></div>" + xpBarHtml() + topicExplorerHtml() + changelogHtml();
 }
 function pausedScreen(s) {
   var restart = ui.confirmRestart
@@ -5060,9 +5407,9 @@ function render() {
       html += '<p class="error" role="alert" style="margin-bottom:1.25rem">' + esc(serverError) + "</p>";
     }
     if (session.status === "not_started") html += startScreen(session);
-    else if (session.status === "paused") html += pausedScreen(session);
-    else if (session.status === "completed") html += endScreen(session);
-    else if (session.stage === "checkpoint") html += checkpointScreen(session);
+    else if (session.status === "paused") html += pausedScreen(session) + topicExplorerHtml();
+    else if (session.status === "completed") html += endScreen(session) + topicExplorerHtml();
+    else if (session.stage === "checkpoint") html += checkpointScreen(session) + topicExplorerHtml();
     else html += questionScreen(session);
     html += feedbackPanelHtml();
     html += '<footer><button type="button" class="btn-secondary" data-action="toggle-feedback">Feedback for Appa/Kevin</button> ' +
@@ -5165,7 +5512,8 @@ document.addEventListener("click", function (event) {
   var el = event.target.closest("[data-action]");
   if (!el) return;
   var action = el.getAttribute("data-action");
-  if (action === "start") act(function () { return startSession(false); });
+  if (action === "topic-start") { storageSet(MODE_KEY, el.getAttribute("data-topic") || "boss"); ui.confirmRestart = false; act(function () { return startSession(true); }); }
+  else if (action === "start") act(function () { return startSession(false); });
   else if (action === "resume") act(resumeSession);
   else if (action === "restart") { ui.confirmRestart = false; ui.copyStatus = ""; act(function () { return startSession(true); }); }
   else if (action === "confirm-restart") { ui.confirmRestart = true; render(); }
