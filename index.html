@@ -157,19 +157,20 @@ textarea,select{width:100%;border:1px solid var(--border);border-radius:12px;pad
 <a class="card module" href="/geometry/" aria-label="Geometry Training module">
 <p class="eyebrow eyebrow-teal">Current focus · AoPS Intro Geometry</p>
 <h2 class="mt2" style="font-size:1.6rem;font-weight:900">📐 Geometry Training</h2>
-<p class="dim mt3" style="line-height:1.6">28 questions, ~35–40 minutes. Fresh problems every run, adaptive difficulty, XP and levels, tell-me tokens. Proof discipline is the boss fight.</p>
+<p class="dim mt3" style="line-height:1.6">👑 <strong>Boss Mode is the default now (v4):</strong> 18 hard multi-step questions, ~35 minutes, no warm-up laps. Or open Geometry and pick a topic quest: Pair Choice, Sourcing, Conclusions, Similarity, Altitude, Quadrilaterals Ch 8, Circles Ch 12 preview — all unlocked and playable.</p>
 <p class="mt4"><span class="btn">▶ Start / continue</span></p>
 </a>
 
-<section class="card locked" aria-label="Coming modules">
-<p class="eyebrow">🔒 Coming as you progress</p>
-<h2 class="mt2" style="font-size:1.6rem;font-weight:900">Next unlocks</h2>
+<section class="card" aria-label="Topic explorer">
+<p class="eyebrow">🗺 Topic explorer · unlocked</p>
+<h2 class="mt2" style="font-size:1.6rem;font-weight:900">Pick your quest inside Geometry</h2>
 <ul class="dim mt3" style="line-height:1.9;padding-left:1.2rem">
-<li><strong>Quadrilaterals deep-dive</strong> — AoPS Ch 8, your next chapter (already seeded inside Geometry)</li>
-<li><strong>Circles + angles</strong> — AoPS Ch 12, later this year</li>
-<li><strong>Algebra / functions</strong> — when school + AoPS get there</li>
+<li><strong>👑 Boss Run</strong> — 18 hard mixed questions, the default session</li>
+<li><strong>Quadrilaterals Ch 8</strong> — rhombus, kite, trapezoid, midsegment quest</li>
+<li><strong>Circles Ch 12 preview</strong> — inscribed angles, tangent-secant, chords. Unlocked for you at Geometry Level 4+</li>
+<li><strong>Pair / Sourcing / Conclusions / Similarity / Altitude</strong> — focused hard quests, 9 questions each</li>
 </ul>
-<p class="small dim mt3">No fake modules. These appear when they're real — pitch what you want first in feedback below.</p>
+<p class="small dim mt3">v4 shipped because you and Appa said it was way too easy and topics/level-ups weren't actually available. They are now. Pitch the next unlock in feedback below.</p>
 </section>
 </div>
 
@@ -227,7 +228,7 @@ textarea,select{width:100%;border:1px solid var(--border);border-radius:12px;pad
     var status=document.getElementById("fb-status");
     if(!text){status.textContent="Write something first — even one line helps.";return;}
     var test=isTest();
-    var payload={app_version:"hosted-v3",learner:"Sid",detail:"hub_feedback:"+document.getElementById("fb-cat").value,
+    var payload={app_version:"hosted-v4",learner:"Sid",detail:"hub_feedback:"+document.getElementById("fb-cat").value,
       feedback_text:text,client_ts:new Date().toISOString()};
     if(test)payload.test=true;
     status.textContent="Sending...";
