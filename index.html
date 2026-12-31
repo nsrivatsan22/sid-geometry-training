@@ -154,25 +154,35 @@ textarea,select{width:100%;border:1px solid var(--border);border-radius:12px;pad
 </section>
 
 <div class="hub-grid">
-<a class="card module" href="/geometry/" aria-label="Geometry Training module">
+<a class="card module" href="/geometry/" aria-label="Geometry Training module, starts a fresh Boss Run">
 <p class="eyebrow eyebrow-teal">Current focus · AoPS Intro Geometry</p>
 <h2 class="mt2" style="font-size:1.6rem;font-weight:900">📐 Geometry Training</h2>
-<p class="dim mt3" style="line-height:1.6">👑 <strong>Boss Mode is the default (v5):</strong> 18 hard multi-step questions across AoPS Ch 1–8 plus Circles preview, ~35 minutes, no warm-up laps. Topic quests now cover the full syllabus you have learned: Ch 1 Foundations, Ch 2 Angles, Ch 3 Congruent Triangles, Ch 4 Perimeter + Area, Ch 5 Similarity, Ch 6 Right Triangles, Ch 7 Special Parts, Ch 8 Quadrilaterals current, Circles preview.</p>
-<p class="mt4"><span class="btn">▶ Start / continue</span></p>
+<p class="dim mt3" style="line-height:1.6">👑 <strong>Boss Mode (v6) with live difficulty ramp:</strong> 18 hard questions across AoPS Ch 1–8 plus Circles preview. Cruise fast and first-try and the remaining queue swaps live to Boss+ then Boss++ — proof-writing, bonus questions, XP multipliers. <strong>This link always starts a fresh run.</strong> Use Resume below to continue an in-progress run.</p>
+<p class="mt4"><span class="btn">▶ Start fresh Boss Run</span></p>
+<p class="small dim mt3" id="resume-slot"></p>
 </a>
 
 <section class="card" aria-label="Topic explorer">
-<p class="eyebrow">🗺 Topic explorer · unlocked</p>
-<h2 class="mt2" style="font-size:1.6rem;font-weight:900">Pick your quest inside Geometry</h2>
+<p class="eyebrow">🗺 Topic links · each starts fresh</p>
+<h2 class="mt2" style="font-size:1.6rem;font-weight:900">Pick your quest</h2>
+<p class="dim mt3" style="line-height:1.6">Every link below starts a <strong>brand-new 9-question quest</strong> in that topic (Boss Run is 18). Completed quizzes are flushed — clicking again always deals a fresh quiz. XP and levels carry over. Difficulty ramps live inside the run if you're cruising.</p>
 <ul class="dim mt3" style="line-height:1.9;padding-left:1.2rem">
-<li><strong>👑 Boss Run</strong> — 18 hard mixed questions, the default session</li>
-<li><strong>Quadrilaterals Ch 8</strong> — rhombus, kite, trapezoid, midsegment quest</li>
-<li><strong>Circles Ch 12 preview</strong> — inscribed angles, tangent-secant, chords. Unlocked for you at Geometry Level 4+</li>
-<li><strong>Ch 1 Foundations · Ch 2 Angles · Ch 4 Perimeter + Area · Ch 6 Right Triangles · Ch 7 Special Parts</strong> — new syllabus quests, 9 hard questions each</li>
-<li><strong>Ch 3 Pair / Sourcing / Conclusions · Ch 5 Similarity / Altitude</strong> — focused hard quests, 9 questions each</li>
-<li><strong>AoPS map:</strong> Ch 1–7 mastered review · Ch 8 current · Ch 9 Polygons next · Ch 10 Inequalities later · Ch 11–13 Circles/Power preview · Ch 16–17 later</li>
+<li><a href="/geometry/?topic=boss&fresh=1"><strong>👑 Boss Run</strong></a> — 18 hard mixed, live ramp · <span class="small">/geometry/?topic=boss&amp;fresh=1</span></li>
+<li><a href="/geometry/?topic=triangles&fresh=1"><strong>Triangles · Congruent Ch 3</strong></a> — Pair, sourcing, conclusions · <span class="small">/geometry/?topic=triangles&amp;fresh=1</span></li>
+<li><a href="/geometry/?topic=foundations&fresh=1"><strong>Ch 1 · Foundations + Proof</strong></a> — Definitions, counterexamples · <span class="small">/geometry/?topic=foundations&amp;fresh=1</span></li>
+<li><a href="/geometry/?topic=angles&fresh=1"><strong>Ch 2 · Angles + Parallel Lines</strong></a> — Transversals, angle chasing · <span class="small">/geometry/?topic=angles&amp;fresh=1</span></li>
+<li><a href="/geometry/?topic=area&fresh=1"><strong>Ch 4 · Perimeter + Area</strong></a> — Composite, median area · <span class="small">/geometry/?topic=area&amp;fresh=1</span></li>
+<li><a href="/geometry/?topic=similarity&fresh=1"><strong>Ch 5 · Similarity + Area</strong></a> — Scale factors squared · <span class="small">/geometry/?topic=similarity&amp;fresh=1</span></li>
+<li><a href="/geometry/?topic=right&fresh=1"><strong>Ch 6 · Right Triangles</strong></a> — Triples, special triangles · <span class="small">/geometry/?topic=right&amp;fresh=1</span></li>
+<li><a href="/geometry/?topic=altitude&fresh=1"><strong>Altitude on Hypotenuse</strong></a> — Geometric mean · <span class="small">/geometry/?topic=altitude&amp;fresh=1</span></li>
+<li><a href="/geometry/?topic=special&fresh=1"><strong>Ch 7 · Special Parts</strong></a> — Centroid, incenter, circumcenter · <span class="small">/geometry/?topic=special&amp;fresh=1</span></li>
+<li><a href="/geometry/?topic=quad&fresh=1"><strong>Quadrilaterals Ch 8</strong></a> — Rhombus, kite, trapezoid · <span class="small">/geometry/?topic=quad&amp;fresh=1</span></li>
+<li><a href="/geometry/?topic=circles&fresh=1"><strong>Circles Ch 12 preview</strong></a> — Inscribed, tangent-secant, chords · <span class="small">/geometry/?topic=circles&amp;fresh=1</span></li>
+<li><a href="/geometry/?topic=pair&fresh=1"><strong>Pair Choice</strong></a> — Work backwards from goal · <span class="small">/geometry/?topic=pair&amp;fresh=1</span></li>
+<li><a href="/geometry/?topic=source&fresh=1"><strong>Ingredient Sourcing</strong></a> — Every equality sourced · <span class="small">/geometry/?topic=source&amp;fresh=1</span></li>
+<li><a href="/geometry/?topic=conclusion&fresh=1"><strong>Precise Conclusions</strong></a> — CPCTC chains · <span class="small">/geometry/?topic=conclusion&amp;fresh=1</span></li>
 </ul>
-<p class="small dim mt3">v5: Appa asked for an adversarial review plus full Ch 1–7 coverage. Choice order is shuffled, checker traps fixed, syllabus quests added. Pitch the next unlock in feedback below.</p>
+<p class="small dim mt3"><strong>AoPS map:</strong> Ch 1–7 mastered review · Ch 8 current · Ch 9 Polygons next · Ch 10 Inequalities later · Ch 11–13 Circles/Power preview · Ch 16–17 later. v6 shipped from Appa's feedback: raise the bar live, deeper generated question bank, topic links, fresh-start links.</p>
 </section>
 </div>
 
@@ -217,6 +227,17 @@ textarea,select{width:100%;border:1px solid var(--border);border-radius:12px;pad
     }
   }catch(e){}
 
+  try{
+    var store=JSON.parse(localStorage.getItem("sid-geometry-hosted-v1")||"null");
+    var runs=store&&store.runs?store.runs:[];
+    var latest=runs[runs.length-1];
+    if(latest&&(latest.status==="active"||latest.status==="paused")){
+      var done=(latest.attempts||[]).filter(function(a){return a.phase==="main"&&(a.outcome==="correct"||a.outcome==="revealed"||a.outcome==="flagged");}).length;
+      document.getElementById("resume-slot").innerHTML=
+        '<a class="btn-quiet" style="display:inline-block;text-decoration:none" href="/geometry/?resume=1">↩ Resume in-progress run ('+
+        (latest.mode||"boss")+', '+done+' done'+(latest.rampTier?", Boss"+(latest.rampTier>=2?"++":"+"):"")+')</a>';
+    }
+  }catch(e){}
   var SUPABASE_URL="https://dyctysmlmldjbsundqdf.supabase.co";
   var KEY="sb_publishable_ATp4MgvDPkS78bLmycAGIA_NeqihM66";
   function isTest(){
@@ -230,7 +251,7 @@ textarea,select{width:100%;border:1px solid var(--border);border-radius:12px;pad
     var status=document.getElementById("fb-status");
     if(!text){status.textContent="Write something first — even one line helps.";return;}
     var test=isTest();
-    var payload={app_version:"hosted-v5",learner:"Sid",detail:"hub_feedback:"+document.getElementById("fb-cat").value,
+    var payload={app_version:"hosted-v6",learner:"Sid",detail:"hub_feedback:"+document.getElementById("fb-cat").value,
       feedback_text:text,client_ts:new Date().toISOString()};
     if(test)payload.test=true;
     status.textContent="Sending...";
