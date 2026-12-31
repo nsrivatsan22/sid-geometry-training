@@ -157,7 +157,7 @@ textarea,select{width:100%;border:1px solid var(--border);border-radius:12px;pad
 <a class="card module" href="/geometry/" aria-label="Geometry Training module">
 <p class="eyebrow eyebrow-teal">Current focus · AoPS Intro Geometry</p>
 <h2 class="mt2" style="font-size:1.6rem;font-weight:900">📐 Geometry Training</h2>
-<p class="dim mt3" style="line-height:1.6">👑 <strong>Boss Mode is the default now (v4):</strong> 18 hard multi-step questions, ~35 minutes, no warm-up laps. Or open Geometry and pick a topic quest: Pair Choice, Sourcing, Conclusions, Similarity, Altitude, Quadrilaterals Ch 8, Circles Ch 12 preview — all unlocked and playable.</p>
+<p class="dim mt3" style="line-height:1.6">👑 <strong>Boss Mode is the default (v5):</strong> 18 hard multi-step questions across AoPS Ch 1–8 plus Circles preview, ~35 minutes, no warm-up laps. Topic quests now cover the full syllabus you have learned: Ch 1 Foundations, Ch 2 Angles, Ch 3 Congruent Triangles, Ch 4 Perimeter + Area, Ch 5 Similarity, Ch 6 Right Triangles, Ch 7 Special Parts, Ch 8 Quadrilaterals current, Circles preview.</p>
 <p class="mt4"><span class="btn">▶ Start / continue</span></p>
 </a>
 
@@ -168,9 +168,11 @@ textarea,select{width:100%;border:1px solid var(--border);border-radius:12px;pad
 <li><strong>👑 Boss Run</strong> — 18 hard mixed questions, the default session</li>
 <li><strong>Quadrilaterals Ch 8</strong> — rhombus, kite, trapezoid, midsegment quest</li>
 <li><strong>Circles Ch 12 preview</strong> — inscribed angles, tangent-secant, chords. Unlocked for you at Geometry Level 4+</li>
-<li><strong>Pair / Sourcing / Conclusions / Similarity / Altitude</strong> — focused hard quests, 9 questions each</li>
+<li><strong>Ch 1 Foundations · Ch 2 Angles · Ch 4 Perimeter + Area · Ch 6 Right Triangles · Ch 7 Special Parts</strong> — new syllabus quests, 9 hard questions each</li>
+<li><strong>Ch 3 Pair / Sourcing / Conclusions · Ch 5 Similarity / Altitude</strong> — focused hard quests, 9 questions each</li>
+<li><strong>AoPS map:</strong> Ch 1–7 mastered review · Ch 8 current · Ch 9 Polygons next · Ch 10 Inequalities later · Ch 11–13 Circles/Power preview · Ch 16–17 later</li>
 </ul>
-<p class="small dim mt3">v4 shipped because you and Appa said it was way too easy and topics/level-ups weren't actually available. They are now. Pitch the next unlock in feedback below.</p>
+<p class="small dim mt3">v5: Appa asked for an adversarial review plus full Ch 1–7 coverage. Choice order is shuffled, checker traps fixed, syllabus quests added. Pitch the next unlock in feedback below.</p>
 </section>
 </div>
 
@@ -194,7 +196,7 @@ textarea,select{width:100%;border:1px solid var(--border);border-radius:12px;pad
 </main>
 <script>
 (function(){
-  var SKILL_LABELS={pair:"Pair Choice",source:"Ingredient Sourcing",conclusion:"Precise Conclusions",similarity:"Similarity + Area",altitude:"Altitude",quad:"Quadrilaterals"};
+  var SKILL_LABELS={pair:"Pair Choice",source:"Ingredient Sourcing",conclusion:"Precise Conclusions",similarity:"Similarity + Area",altitude:"Altitude",quad:"Quadrilaterals",circles:"Circles",foundations:"Foundations Ch 1",angles:"Angles Ch 2",area:"Perimeter + Area Ch 4",right:"Right Triangles Ch 6",special:"Special Parts Ch 7"};
   function levelForXp(xp){return Math.floor(Math.sqrt(xp/100))+1;}
   function xpForLevel(l){return 100*(l-1)*(l-1);}
   function skillLevel(xp){return Math.min(10,Math.floor(Math.sqrt((xp||0)/40))+1);}
@@ -228,7 +230,7 @@ textarea,select{width:100%;border:1px solid var(--border);border-radius:12px;pad
     var status=document.getElementById("fb-status");
     if(!text){status.textContent="Write something first — even one line helps.";return;}
     var test=isTest();
-    var payload={app_version:"hosted-v4",learner:"Sid",detail:"hub_feedback:"+document.getElementById("fb-cat").value,
+    var payload={app_version:"hosted-v5",learner:"Sid",detail:"hub_feedback:"+document.getElementById("fb-cat").value,
       feedback_text:text,client_ts:new Date().toISOString()};
     if(test)payload.test=true;
     status.textContent="Sending...";
