@@ -258,29 +258,81 @@ function parseNumericValue(raw) {
   if (!s) return null;
   let pct = false;
   if (s.endsWith("%")) { pct = true; s = s.slice(0, -1).trim(); }
-  const sqrtForm = s.replaceAll("√", "sqrt").match(/^(-?\d*\.?\d*)\s*\*?\s*sqrt\s*\(?\s*(\d*\.?\d+)\s*\)?$/);
-  if (sqrtForm) {
-    const coef = sqrtForm[1] === "" || sqrtForm[1] === "-" ? Number(sqrtForm[1] + "1") : Number(sqrtForm[1]);
-    const v0 = coef * Math.sqrt(Number(sqrtForm[2]));
-    return pct ? v0 / 100 : v0;
+  // Mixed number, e.g. "12 1/2" (before implicit multiplication can see it).
+  const mixed = s.match(/^(-?\d+)\s+(\d+)\s*\/\s*(\d+)$/);
+  if (mixed) {
+    const v = Number(mixed[1]) + Math.sign(Number(mixed[1]) || 1) * Number(mixed[2]) / Number(mixed[3]);
+    return pct ? v / 100 : v;
   }
-  const frac = s.match(/^(-?\d*\.?\d+)\s*[\/:]\s*(-?\d*\.?\d+)$/);
-  let v = null;
-  if (frac) {
-    const den = Number(frac[2]);
-    if (den === 0) return null;
-    v = Number(frac[1]) / den;
-  } else if (/^-?\d*\.?\d+$/.test(s)) {
-    v = Number(s);
-  } else {
-    const mixed = s.match(/^(-?\d+)\s+(\d+)\s*\/\s*(\d+)$/);
-    if (mixed) v = Number(mixed[1]) + Math.sign(Number(mixed[1]) || 1) * Number(mixed[2]) / Number(mixed[3]);
+  // Safe arithmetic evaluator (v7, Sid's catch): exact expressions count by
+  // value in every blank — sums like 10+5sqrt(2) / 10+sqrt(50), fractions
+  // like 25/2, (25sqrt3)/2, decimals, pi, powers, implicit multiplication
+  // (5sqrt2, 5√2, 2(3+4)). No eval(); unknown tokens reject the answer.
+  s = s.replaceAll("√", "sqrt").replaceAll("π", "pi").replaceAll("·", "*")
+       .replaceAll("×", "*").replaceAll(":", "/").replace(/\s+/g, "");
+  if (!/^[0-9.+\-*/()^a-z]+$/.test(s)) return null;
+  let i = 0;
+  function peek() { return s[i] || ""; }
+  function parseExpr() {
+    let v = parseTerm();
+    while (peek() === "+" || peek() === "-") { const op = s[i++]; const r = parseTerm(); v = op === "+" ? v + r : v - r; }
+    return v;
   }
-  if (v === null || !Number.isFinite(v)) return null;
+  function parseTerm() {
+    let v = parseFactor();
+    for (;;) {
+      if (peek() === "*" || peek() === "/") { const op = s[i++]; const r = parseFactor(); v = op === "*" ? v * r : v / r; }
+      else if (peek() === "(" || peek() === "s" || peek() === "p" || /[0-9.]/.test(peek())) { v = v * parseFactor(); }
+      else break;
+    }
+    return v;
+  }
+  function parseFactor() {
+    let v = parseUnary();
+    if (peek() === "^") { i++; v = Math.pow(v, parseFactor()); }
+    return v;
+  }
+  function parseUnary() {
+    if (peek() === "-") { i++; return -parseUnary(); }
+    if (peek() === "+") { i++; return parseUnary(); }
+    return parseAtom();
+  }
+  function parseAtom() {
+    if (s.startsWith("sqrt", i)) {
+      i += 4;
+      // sqrt(50), sqrt50, sqrt 50 all count; parenthesised form parses a
+      // full expression, bare form takes the next atom (sqrt2*5 = 5√2... 
+      // careful: sqrt2+3 means √2+3, handled because atom returns first).
+      const inner = peek() === "(" ? parseAtom() : parseAtom();
+      return Math.sqrt(inner);
+    }
+    if (s.startsWith("pi", i)) { i += 2; return Math.PI; }
+    if (peek() === "(") {
+      i++; const v = parseExpr();
+      if (peek() !== ")") throw new Error("paren");
+      i++; return v;
+    }
+    const m = s.slice(i).match(/^\d*\.?\d+/);
+    if (!m) throw new Error("atom");
+    i += m[0].length;
+    return Number(m[0]);
+  }
+  let v;
+  try { v = parseExpr(); } catch (e) { return null; }
+  if (i !== s.length || !Number.isFinite(v)) return null;
   return pct ? v / 100 : v;
 }
 function numericEquals(a, b) {
   return a !== null && b !== null && Math.abs(a - b) <= 0.0001 * Math.max(1, Math.abs(b));
+}
+// Decimal answers count as rounded to the places shown: 17.07 and 17.1 both
+// count for 10+5√2 when the prompt says decimal counts. Exact forms are
+// compared at full precision above.
+function numericAnswerMatches(raw, value, expected) {
+  if (numericEquals(value, expected)) return true;
+  const m = String(raw ?? "").trim().match(/^-?\d+\.(\d+)$/);
+  if (!m || value === null || expected === null) return false;
+  return Math.abs(value - expected) <= 0.5 * Math.pow(10, -m[1].length) + 1e-9;
 }
 function validateAnswer(def, answer) {
   if (answer.kind !== def.type) {
@@ -321,7 +373,7 @@ function validateAnswer(def, answer) {
         const numericRaw = parseNumericValue(raw);
         const numericAccepted = parseNumericValue(accepted);
         if (numericRaw !== null && numericAccepted !== null) {
-          return numericEquals(numericRaw, numericAccepted);
+          return numericAnswerMatches(raw, numericRaw, numericAccepted);
         }
         return normalize(raw) === normalize(accepted);
       });
@@ -337,7 +389,7 @@ function validateAnswer(def, answer) {
   if (def.type === "number") {
     const tolerance = def.numericTolerance ?? 0.0001;
     return {
-      correct: numericEquals(parseNumericValue(answer.number), def.numericAnswer) || (typeof answer.number === "number" && typeof def.numericAnswer === "number" && Math.abs(answer.number - def.numericAnswer) <= tolerance),
+      correct: numericAnswerMatches(answer.number, parseNumericValue(answer.number), def.numericAnswer) || (typeof answer.number === "number" && typeof def.numericAnswer === "number" && Math.abs(answer.number - def.numericAnswer) <= tolerance),
       specificHint: null
     };
   }
@@ -3199,7 +3251,7 @@ window.__core = module.exports;
 </script>
 <script>
 "use strict";
-/* Sid's Geometry Training — standalone hosted build (hosted-v6).
+/* Sid's Geometry Training — standalone hosted build (hosted-v7).
    Faithful client-side port of the Muse space: same curriculum, friction
    rules, skill map, summary, and parent dashboard. State lives in
    localStorage on Sid's device; every telemetry event also posts
@@ -3417,7 +3469,7 @@ function storageSet(key, value) { try { window.localStorage.setItem(key, value);
 var SUPABASE_URL = "https://dyctysmlmldjbsundqdf.supabase.co";
 var SUPABASE_PUBLISHABLE_KEY = "sb_publishable_ATp4MgvDPkS78bLmycAGIA_NeqihM66";
 var CENTRAL_ENDPOINT = SUPABASE_URL + "/rest/v1/telemetry_events";
-var APP_VERSION = "hosted-v6";
+var APP_VERSION = "hosted-v7";
 var QUEUE_KEY = "sid-geometry-central-queue-v1";
 var MAX_QUEUE = 500, BATCH_SIZE = 50;
 
@@ -4655,6 +4707,7 @@ function changelogHtml() {
     '<li><strong>v2.1:</strong> New home at math.srivatsan.me — geometry is the first module, more unlock as you level up.</li>' +
     '<li><strong>v3:</strong> Area checker fixed because you called it — reduced fractions like 3/2 now count, and diagram numbers match the question. You were right, the computer was wrong.</li>' +
     '<li><strong>v5:</strong> Full AoPS map Ch 1–7 quests added, choice order shuffled, and an adversarial review fixed checker traps. Appa asked for the critique.</li>' +
+    '<li><strong>v7:</strong> Exact-expression checker fixed because you flagged it twice — 10+5√2, 10+√50, 25/2, and decimals now all count by value in every blank. You were right again, Sid; the computer was wrong.</li>' +
     '<li><strong>v6:</strong> Live difficulty ramp + topic links + fresh-start links, because Appa said raise the bar during the run, not after telemetry. Fast first-try work swaps the remaining queue to Boss+/Boss++ with bonus questions and XP multipliers; every topic has its own fresh link; plain /geometry/ always starts a new run, resume is explicit.</li>' +
     '<li><strong>v4:</strong> Boss Mode + topic explorer, because you and Appa said the questions were way too easy and topics/level-ups were not actually available. New runs are 18 hard multi-step questions by default, every topic below is playable, and Circles Ch 12 preview is unlocked.</li>' +
     '</ul></section>';
@@ -4699,7 +4752,7 @@ function hq(o) {
   o.diagram = o.diagram || "none";
   o.diagramLabel = o.diagramLabel || o.prompt;
   o.difficulty = o.difficulty || 5;
-  o.variantId = o.id + "-v6";
+  o.variantId = o.id + "-v7";
   o.retest = o.retest || {
     id: o.id + "-retest", skill: o.skill, eyebrow: "Repair check",
     prompt: o.retestPrompt || o.prompt, diagram: "none", diagramLabel: o.prompt,
@@ -4707,7 +4760,7 @@ function hq(o) {
     numericAnswer: o.numericAnswer, fillBlanks: o.fillBlanks, ratioPairs: o.ratioPairs,
     keywordGroups: o.keywordGroups, placeholder: o.placeholder, starter: o.starter,
     hints: o.hints, explanation: o.explanation, success: "Earned back.",
-    variantId: o.id + "-retest-v6", difficulty: o.difficulty
+    variantId: o.id + "-retest-v7", difficulty: o.difficulty
   };
   return { kind: "question", question: o };
 }
@@ -6512,4 +6565,4 @@ render();
 </body>
 </html>
 
-<!-- hosted-v6: live ramp, generated bank, topic deep links, fresh-start -->
+<!-- hosted-v7: exact-expression checker fix (Sid), live ramp, generated bank, topic deep links, fresh-start -->
