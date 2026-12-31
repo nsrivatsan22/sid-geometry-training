@@ -3199,59 +3199,112 @@ window.__core = module.exports;
 </script>
 <script>
 "use strict";
-/* Sid's Geometry Training — standalone hosted build (hosted-v5).
+/* Sid's Geometry Training — standalone hosted build (hosted-v6).
    Faithful client-side port of the Muse space: same curriculum, friction
    rules, skill map, summary, and parent dashboard. State lives in
    localStorage on Sid's device; every telemetry event also posts
    fire-and-forget to Supabase (insert-only RLS). */
 var C = window.__core;
 var coreBuildSequence = C.buildSequence;
+var TOPIC_ALIASES = { triangles: "triangles", congruent: "triangles", quadrilateral: "quad",
+  quadrilaterals: "quad", circle: "circles", angle: "angles", proof: "foundations",
+  similarity_area: "similarity", right_triangles: "right", special_parts: "special" };
+function resolveTopicId(id) {
+  if (!id) return null;
+  id = String(id).toLowerCase();
+  if (TOPIC_ALIASES[id]) id = TOPIC_ALIASES[id];
+  return TOPICS.some(function (t) { return t.id === id; }) ? id : null;
+}
+function pickQuestions(seed, mode, tier) {
+  var bank = hardBank(seed, tier || 0);
+  var picked;
+  if (!mode || mode === "boss") {
+    var seenSkill = {}, firsts = [], extras = [];
+    bank.forEach(function (i) {
+      if (!seenSkill[i.question.skill]) { seenSkill[i.question.skill] = 1; firsts.push(i); }
+      else extras.push(i);
+    });
+    picked = firsts.concat(extras).slice(0, 18);
+  } else {
+    var topic = TOPICS.filter(function (t) { return t.id === mode; })[0];
+    var skills = topic ? (topic.skills || [topic.skill]) : [];
+    if (skills.length >= 3) {
+      // e.g. Triangles: 3 each from pair/source/conclusion.
+      picked = [];
+      skills.forEach(function (sk) {
+        picked = picked.concat(bank.filter(function (i) { return i.question.skill === sk; }).slice(0, 3));
+      });
+      if (picked.length < 9) {
+        picked = picked.concat(bank.filter(function (i) { return picked.indexOf(i) < 0; })).slice(0, 9);
+      }
+    } else {
+      var primary = topic && topic.skill ? topic.skill : skills[0];
+      var focused = bank.filter(function (i) { return i.question.skill === primary; });
+      var related = bank.filter(function (i) {
+        return i.question.skill !== primary && skills.indexOf(i.question.skill) >= 0;
+      });
+      var rest = bank.filter(function (i) { return skills.indexOf(i.question.skill) < 0; });
+      picked = focused.slice(0, 6).concat(related.slice(0, 3));
+      if (picked.length < 9) picked = picked.concat(focused.slice(6), related.slice(3), rest).slice(0, 9);
+    }
+  }
+  return picked;
+}
+function withCheckpoints(questions, tier) {
+  var out = [];
+  questions.forEach(function (item, idx) {
+    if (idx > 0 && idx % 6 === 0) {
+      out.push({ kind: "checkpoint", id: "checkpoint-boss-" + idx, sectionTitle: "Checkpoint",
+        title: tier >= 2 ? "Boss++ checkpoint, Sid." : tier >= 1 ? "Boss+ checkpoint, Sid." : "Boss checkpoint, Sid.",
+        body: "Hard questions banked. Pause here if you want; your place and XP are saved. " +
+          "Difficulty adapts live: fast first-try work ramps the remaining queue up. Topic links on the hub start fresh quests.",
+        nextLabel: "Keep going" });
+    }
+    out.push(item);
+  });
+  return out;
+}
 function buildSequence(selectedPair, run) {
   var seed = run && run.variantSeed ? run.variantSeed : 1;
   var mode = run && run.mode ? run.mode : null;
   if (mode && mode !== "legacy") {
-    var bank = hardBank(seed);
-    var picked;
-    if (mode === "boss") {
-      // Stratified: at least one per skill, then fill from shuffled bank.
-      var seenSkill = {}, firsts = [], extras = [];
-      bank.forEach(function (i) {
-        if (!seenSkill[i.question.skill]) { seenSkill[i.question.skill] = 1; firsts.push(i); }
-        else extras.push(i);
-      });
-      picked = firsts.concat(extras).slice(0, 18);
-    } else {
-      var topic = TOPICS.filter(function (t) { return t.id === mode; })[0];
-      var skills = topic ? (topic.skills || [topic.skill]) : [];
-      var focused = bank.filter(function (i) { return skills.indexOf(i.question.skill) >= 0; })
-        .sort(function (x, y) { return skills.indexOf(x.question.skill) - skills.indexOf(y.question.skill); });
-      var rest = bank.filter(function (i) { return skills.indexOf(i.question.skill) < 0; });
-      picked = focused.concat(rest).slice(0, 9);
-    }
-    var out = [];
-    picked.forEach(function (item, idx) {
-      if (idx > 0 && idx % 6 === 0) {
-        out.push({ kind: "checkpoint", id: "checkpoint-boss-" + idx, sectionTitle: "Checkpoint",
-          title: "Boss checkpoint, Sid.", body: "Hard questions banked. Pause here if you want; your place and XP are saved. Topic explorer is below if you want to switch quests.",
-          nextLabel: "Keep going" });
-      }
-      out.push(item);
+    var questions = pickQuestions(seed, mode, 0);
+    // Live ramp splices: preserve completed prefix, swap remaining queue
+    // to harder tier bank (same skills), append bonus boss questions.
+    var events = (run && Array.isArray(run.rampEvents)) ? run.rampEvents : [];
+    events.forEach(function (ev) {
+      if (!ev || ev.tier <= 0) return;
+      var ordinal = Math.min(Math.max(ev.atOrdinal || 0, 0), questions.length);
+      var preserved = questions.slice(0, ordinal);
+      var remainingSkills = questions.slice(ordinal).map(function (i) { return i.question.skill; });
+      var hard = hardBank(seed + 7919 * ev.tier + ordinal * 131, ev.tier);
+      var usedIds = {};
+      preserved.forEach(function (i) { usedIds[i.question.id] = 1; });
+      var replacement = remainingSkills.map(function (sk) {
+        var cand = hard.filter(function (i) { return i.question.skill === sk && !usedIds[i.question.id]; })[0]
+          || hard.filter(function (i) { return !usedIds[i.question.id]; })[0];
+        if (cand) usedIds[cand.question.id] = 1;
+        return cand;
+      }).filter(Boolean);
+      var bonusCount = Math.min(2, Math.max(0, 24 - (preserved.length + replacement.length)));
+      var bonus = hard.filter(function (i) { return !usedIds[i.question.id]; }).slice(0, bonusCount);
+      questions = preserved.concat(replacement, bonus);
     });
-    // In-session step-up: one first-try success raises difficulty/XP tier.
+    var out = withCheckpoints(questions, run && run.rampTier ? run.rampTier : 0);
     if (run && Array.isArray(run.attempts)) {
       var ft = {};
       run.attempts.forEach(function (a) {
         if (a.phase === "main" && a.outcome === "correct" && a.attemptNumber === 1) ft[a.skill] = (ft[a.skill] || 0) + 1;
       });
       out.forEach(function (item) {
-        if (item.kind === "question" && (ft[item.question.skill] || 0) >= 1) item.question.difficulty = 5;
+        if (item.kind === "question" && (ft[item.question.skill] || 0) >= 1) {
+          item.question.difficulty = Math.max(item.question.difficulty || 5, 5 + (run.rampTier || 0));
+        }
       });
     }
     return out;
   }
   var items = coreBuildSequence(selectedPair, seed);
-  // Adaptive difficulty from in-session performance: two first-try
-  // successes on a skill step it up; repeated struggles scaffold.
   if (run && Array.isArray(run.attempts)) {
     var firstTry = {}, struggles = {};
     run.attempts.forEach(function (a) {
@@ -3268,6 +3321,82 @@ function buildSequence(selectedPair, run) {
     });
   }
   return items;
+}
+/* ---- v6 live difficulty engine ----
+   In-app listener: evaluated on every main answer and on a 30s timer
+   (5-minute checkpoint). External cron cannot mutate Sid's browser
+   session, so the ramp lives here and swaps the remaining queue. */
+function completedStats(run) {
+  var byQ = {};
+  (run.attempts || []).forEach(function (a) {
+    if (a.phase !== "main") return;
+    if (!byQ[a.questionId]) byQ[a.questionId] = [];
+    byQ[a.questionId].push(a);
+  });
+  var rows = Object.keys(byQ).map(function (qid) {
+    var attempts = byQ[qid];
+    var completing = attempts.filter(function (a) {
+      return a.outcome === "correct" || a.outcome === "revealed" || a.outcome === "flagged";
+    })[0];
+    if (!completing) return null;
+    return {
+      questionId: qid,
+      firstTry: attempts.some(function (a) { return a.outcome === "correct" && a.attemptNumber === 1; }),
+      told: completing.outcome === "revealed" || completing.outcome === "flagged",
+      timeMs: completing.elapsedMs == null ? null : completing.elapsedMs,
+      at: completing.createdAt
+    };
+  }).filter(Boolean).sort(function (x, y) { return x.at - y.at; });
+  var recent = rows.slice(-6);
+  var times = recent.map(function (r) { return r.timeMs; }).filter(function (t) { return t !== null; })
+    .sort(function (x, y) { return x - y; });
+  var medianMs = times.length ? times[Math.floor(times.length / 2)] : null;
+  var firstTryRate = recent.length
+    ? recent.filter(function (r) { return r.firstTry; }).length / recent.length : 0;
+  return { completed: rows.length, recent: recent, medianMs: medianMs, firstTryRate: firstTryRate,
+    toldRecent: recent.filter(function (r) { return r.told; }).length };
+}
+function evaluateRamp(run, trigger) {
+  if (!run || run.status !== "active" || !run.mode || run.mode === "legacy") return false;
+  run.rampTier = run.rampTier || 0;
+  run.rampEvents = Array.isArray(run.rampEvents) ? run.rampEvents : [];
+  var stats = completedStats(run);
+  var now = Date.now();
+  var lastRamp = run.rampEvents[run.rampEvents.length - 1];
+  var sinceRampQ = lastRamp ? stats.completed - (lastRamp.completedAtRamp || 0) : 99;
+  var sinceRampMs = lastRamp ? now - (lastRamp.at || 0) : 99 * 60000;
+  var elapsedMs = now - (run.startedAt || now);
+  var fiveMinCheckpoint = trigger === "timer" && (elapsedMs >= 5 * 60000 || sinceRampMs >= 5 * 60000);
+  var fastEnough = stats.medianMs !== null && stats.medianMs < 60000;
+  var accurateEnough = stats.firstTryRate >= 0.8;
+  var enoughEvidence = stats.completed >= 4 || (fiveMinCheckpoint && stats.completed >= 3);
+  var cooldownOk = sinceRampQ >= 4 || sinceRampMs >= 5 * 60000;
+  var direction = 0;
+  if (run.rampTier < 2 && enoughEvidence && fastEnough && accurateEnough && cooldownOk) direction = 1;
+  else if (run.rampTier > 0 && stats.completed >= 4 && sinceRampQ >= 4 &&
+      stats.firstTryRate <= 0.25 && stats.medianMs !== null && stats.medianMs >= 150000) direction = -1;
+  if (!direction) return false;
+  var newTier = Math.max(0, Math.min(2, run.rampTier + direction));
+  if (newTier === run.rampTier) return false;
+  // Preserve current question if mid-question; splice after it.
+  var atOrdinal = (run.stage === "feedback" || run.stage === "explanation" || run.stage === "checkpoint")
+    ? stats.completed : stats.completed + 1;
+  var ev = { tier: newTier, direction: direction, atOrdinal: atOrdinal,
+    completedAtRamp: stats.completed, at: now, trigger: trigger || "answer",
+    medianSec: stats.medianMs === null ? null : Math.round(stats.medianMs / 1000),
+    firstTryRate: Math.round(stats.firstTryRate * 100) / 100 };
+  if (direction > 0) run.rampEvents.push(ev);
+  else run.rampEvents = run.rampEvents.slice(0, -1);
+  run.rampTier = newTier;
+  run.lastRampAt = now;
+  run.rampNoticePending = direction > 0
+    ? "⚡ Difficulty ramped: " + (newTier >= 2 ? "Boss++" : "Boss+") +
+      " — remaining questions swapped to harder tier, bonus boss questions added, XP ×" +
+      (newTier >= 2 ? "2" : "1.5") + ". Median " + ev.medianSec + "s/question, " +
+      Math.round(ev.firstTryRate * 100) + "% first-try. You earned this."
+    : "Difficulty eased one tier — still Boss level, floor stays hard. Rebuild the streak.";
+  recordEvent(run, "difficulty_ramp", { detail: JSON.stringify(ev) });
+  return true;
 }
 var buildSkillMap = C.buildSkillMap,
   buildSummary = C.buildSummary, buildParentReport = C.buildParentReport,
@@ -3288,7 +3417,7 @@ function storageSet(key, value) { try { window.localStorage.setItem(key, value);
 var SUPABASE_URL = "https://dyctysmlmldjbsundqdf.supabase.co";
 var SUPABASE_PUBLISHABLE_KEY = "sb_publishable_ATp4MgvDPkS78bLmycAGIA_NeqihM66";
 var CENTRAL_ENDPOINT = SUPABASE_URL + "/rest/v1/telemetry_events";
-var APP_VERSION = "hosted-v5";
+var APP_VERSION = "hosted-v6";
 var QUEUE_KEY = "sid-geometry-central-queue-v1";
 var MAX_QUEUE = 500, BATCH_SIZE = 50;
 
@@ -3469,7 +3598,8 @@ function wrongChoicesExhausted(def, attempts, questionId, phase) {
 }
 function nextHintAvailable(run, def, attempts, questionId) {
   if (run.hintLevel >= MAX_HINT_LEVEL) return false;
-  if (run.cycleAttempts >= run.hintLevel + 1) return true;
+  var extraAttempt = (run.rampTier || 0) >= 1 ? 1 : 0; // Boss+: less scaffolding
+  if (run.cycleAttempts >= run.hintLevel + 1 + extraAttempt) return true;
   return run.hintLevel === MAX_HINT_LEVEL - 1 &&
     run.cycleAttempts >= MIN_GENUINE_ATTEMPTS &&
     wrongChoicesExhausted(def, attempts, questionId, phaseForStage(run.stage));
@@ -3644,6 +3774,7 @@ function buildSession(run) {
     notice: run.notice,
     help: buildHelp(run, attempts, item),
     feedback: feedback, checkpoint: checkpoint, skillMap: skillMap,
+    rampTier: run.rampTier || 0, rampNotice: run.rampNoticePending || null,
     summary: run.status === "completed" ? buildSummary(attempts, skillMap) : null
   };
 }
@@ -3699,7 +3830,7 @@ function createRun() {
     masterySeed: { pair: 6/7, source: 1, conclusion: 6/9, similarity: 1/2, altitude: 1, quad: 0 },
     lastFeedbackTitle: null, lastFeedbackBody: null, lastFeedbackTone: null,
     startedAt: now, updatedAt: now, currentShownAt: now, lastActivityAt: now,
-    completedAt: null, attempts: [], events: []
+    completedAt: null, attempts: [], events: [], rampTier: 0, rampEvents: [], rampNoticePending: null, lastRampAt: null
   }, resetCurrentFields());
   s.runs.push(run);
   if (s.runs.length > 20) s.runs = s.runs.slice(s.runs.length - 20);
@@ -3753,16 +3884,28 @@ function loadSession() {
   }
   return buildSession(run);
 }
-function startSession(restart) {
+function startFresh(mode, reason) {
+  var existing = latestRun();
+  if (existing && (existing.status === "active" || existing.status === "paused")) {
+    var detail = JSON.stringify({ reason: reason || "fresh", mode: mode || "boss",
+      completed: completedStats(existing).completed, rampTier: existing.rampTier || 0 });
+    recordEvent(existing, "run_abandoned", Object.assign({}, currentQuestionContext(existing), { detail: detail }));
+    recordEvent(existing, "session_abandoned", Object.assign({}, currentQuestionContext(existing), { detail: detail }));
+    existing.status = "abandoned"; touch(existing); saveStore();
+  }
+  // Completed runs are flushed: never resumed, a fresh run replaces them.
+  storageSet(MODE_KEY, resolveTopicId(mode) || "boss");
+  var run = createRun();
+  recordEvent(run, "run_started_fresh", { detail: JSON.stringify({ reason: reason || "fresh", mode: run.mode }) });
+  saveStore();
+  return buildSession(run);
+}
+function startSession(restart, mode, reason) {
   var existing = latestRun();
   if (existing && (existing.status === "active" || existing.status === "paused") && !restart) {
     return buildSession(resumeRun(existing));
   }
-  if (existing && (existing.status === "active" || existing.status === "paused") && restart) {
-    recordEvent(existing, "session_abandoned", currentQuestionContext(existing));
-    existing.status = "abandoned"; touch(existing); saveStore();
-  }
-  return buildSession(createRun());
+  return startFresh(mode || storageGet(MODE_KEY) || "boss", reason || (restart ? "restart" : "fresh"));
 }
 function pauseSession() {
   var run = requireActiveRun();
@@ -3845,8 +3988,9 @@ function submitAnswer(answer) {
   });
 
   if (result.correct && phase === "main") {
-    var xpGain = 10 + (def.difficulty || item.question.difficulty || 2) * 5 +
-      (attemptNumber === 1 ? 15 : attemptNumber === 2 ? 5 : 0);
+    var xpGain = Math.round((10 + (def.difficulty || item.question.difficulty || 2) * 5 +
+      (attemptNumber === 1 ? 15 : attemptNumber === 2 ? 5 : 0)) *
+      (1 + 0.5 * (run.rampTier || 0)));
     run.streak = attemptNumber === 1 ? (run.streak || 0) + 1 : 0;
     if (run.streak >= 3) xpGain += 10;
     awardXp(run, item.question.skill, xpGain,
@@ -3962,6 +4106,15 @@ function submitAnswer(answer) {
         ? "Not yet. Hint " + (run.hintLevel + 1) + " of " + MAX_HINT_LEVEL + " (" +
           HINT_LEVEL_LABELS[run.hintLevel] + ") is unlocked. Use it, then retry this repair check."
         : "Not yet. Change one thing and make another genuine attempt to unlock the next hint.";
+    }
+  }
+  if (phase === "main" && evaluateRamp(run, "answer")) {
+    if (run.stage === "feedback" && run.lastFeedbackBody) {
+      run.lastFeedbackBody += "  " + run.rampNoticePending;
+      run.rampNoticePending = null;
+    } else if (run.notice) {
+      run.notice += " " + run.rampNoticePending;
+      run.rampNoticePending = null;
     }
   }
   touch(run); saveStore();
@@ -4502,6 +4655,7 @@ function changelogHtml() {
     '<li><strong>v2.1:</strong> New home at math.srivatsan.me — geometry is the first module, more unlock as you level up.</li>' +
     '<li><strong>v3:</strong> Area checker fixed because you called it — reduced fractions like 3/2 now count, and diagram numbers match the question. You were right, the computer was wrong.</li>' +
     '<li><strong>v5:</strong> Full AoPS map Ch 1–7 quests added, choice order shuffled, and an adversarial review fixed checker traps. Appa asked for the critique.</li>' +
+    '<li><strong>v6:</strong> Live difficulty ramp + topic links + fresh-start links, because Appa said raise the bar during the run, not after telemetry. Fast first-try work swaps the remaining queue to Boss+/Boss++ with bonus questions and XP multipliers; every topic has its own fresh link; plain /geometry/ always starts a new run, resume is explicit.</li>' +
     '<li><strong>v4:</strong> Boss Mode + topic explorer, because you and Appa said the questions were way too easy and topics/level-ups were not actually available. New runs are 18 hard multi-step questions by default, every topic below is playable, and Circles Ch 12 preview is unlocked.</li>' +
     '</ul></section>';
 }
@@ -4525,6 +4679,7 @@ function beatLastRunHtml() {
 var MODE_KEY = "sid-geometry-mode-v4";
 var TOPICS = [
   { id: "boss", label: "👑 Boss Run", skill: null, req: "Geometry Level 4+", blurb: "18 hard mixed questions across Ch 1–8 + Circles preview. The default now. ~35 min." },
+  { id: "triangles", label: "Triangles · Congruent (Ch 3)", skill: "pair", skills: ["pair", "source", "conclusion"], req: "Unlocked", blurb: "Pair choice, sourcing, CPCTC conclusions — 3 hard questions each." },
   { id: "foundations", label: "Ch 1 · Foundations + Proof", skill: "foundations", skills: ["foundations", "source"], req: "Mastered · review boss", blurb: "Names, definitions, counterexamples, burden of proof." },
   { id: "angles", label: "Ch 2 · Angles + Parallel Lines", skill: "angles", skills: ["angles", "conclusion"], req: "Mastered · review boss", blurb: "Transversals, exterior angles, angle chasing with algebra." },
   { id: "area", label: "Ch 4 · Perimeter + Area", skill: "area", skills: ["area", "similarity"], req: "Mastered · review boss", blurb: "Composite shapes, same base/altitude, perimeter traps." },
@@ -4544,7 +4699,7 @@ function hq(o) {
   o.diagram = o.diagram || "none";
   o.diagramLabel = o.diagramLabel || o.prompt;
   o.difficulty = o.difficulty || 5;
-  o.variantId = o.id + "-v5";
+  o.variantId = o.id + "-v6";
   o.retest = o.retest || {
     id: o.id + "-retest", skill: o.skill, eyebrow: "Repair check",
     prompt: o.retestPrompt || o.prompt, diagram: "none", diagramLabel: o.prompt,
@@ -4552,14 +4707,446 @@ function hq(o) {
     numericAnswer: o.numericAnswer, fillBlanks: o.fillBlanks, ratioPairs: o.ratioPairs,
     keywordGroups: o.keywordGroups, placeholder: o.placeholder, starter: o.starter,
     hints: o.hints, explanation: o.explanation, success: "Earned back.",
-    variantId: o.id + "-retest-v5", difficulty: o.difficulty
+    variantId: o.id + "-retest-v6", difficulty: o.difficulty
   };
   return { kind: "question", question: o };
 }
-function hardBank(seed) {
+/* ---- v6 generated bank: parameterized families per skill ----
+   Each family is a template with seeded numbers/names/configurations, so
+   effective depth is templates x parameter combinations, not 3 fixed
+   questions. Tier 1/2 (Boss+/Boss++) use harder parameters, extra chained
+   asks, and proof-writing text questions. All checkers value-based. */
+var PROOF_TASKS = {
+  foundations: { prompt: "Write a proof: if M is the midpoint of AB and N is the midpoint of MB, prove AN = 3·NB. Name each definition you use.",
+    groups: [["midpoint", "Start: M midpoint means AM = MB; N midpoint means MN = NB."], ["am equals mb", "State AM = MB from the midpoint definition."], ["3", "Finish the arithmetic: AN = AM + MN = 2NB + NB = 3NB."]],
+    expl: "AM=MB and MN=NB by midpoint definitions; AN=AM+MN=2NB+NB=3NB." },
+  angles: { prompt: "Write a proof: lines l and m are cut by a transversal and same-side interior angles are supplementary. Prove l ∥ m, naming the converse you use.",
+    groups: [["supplementary", "Name the given: same-side interior angles sum to 180."], ["converse", "Cite the converse of the same-side interior angles theorem."], ["parallel", "Conclude l is parallel to m."]],
+    expl: "Supplementary same-side interiors imply parallel lines by the converse theorem." },
+  pair: { prompt: "Write the proof skeleton: isosceles △ABC with AB = AC, D and E midpoints of AB and AC. Prove CD = BE. Name the pair, postulate, every ingredient with its source, and the conclusion step.",
+    groups: [["bcd", "Name a pair containing CD and BE, e.g. △BCD and △CBE."], ["sas", "The postulate is SAS: BD=CE, angle B = angle C, BC shared."], ["cpctc", "Finish with CPCTC giving CD = BE."]],
+    expl: "△BCD ≅ △CBE by SAS (BD=CE halves of equal sides, ∠B=∠C, BC shared); CD=BE by CPCTC." },
+  source: { prompt: "Write the ingredient table for proving △ABC ≅ △CDA in parallelogram ABCD: each equality, its source, the postulate, and one thing you must NOT use as an ingredient.",
+    groups: [["alternate interior", "∠BAC=∠DCA and ∠BCA=∠DAC come from alternate interior angles."], ["shared", "AC = CA is the shared/reflexive side."], ["asa", "Two angles and included side: ASA."], ["cpctc", "CPCTC is an output, never an ingredient."]],
+    expl: "Alternate interior angles from both parallel pairs, AC shared, ASA; CPCTC only after congruence." },
+  conclusion: { prompt: "You proved △PQR ≅ △XYZ with P↔X, Q↔Y, R↔Z. Write every conclusion that follows about sides and angles, in precise sentences using the correspondence.",
+    groups: [["pq equals xy", "Side conclusions follow correspondence order: PQ=XY, QR=YZ, RP=ZX."], ["angle p equals angle x", "Angle conclusions: angle P = angle X, Q = Y, R = Z."], ["cpctc", "Name CPCTC as the reason."]],
+    expl: "All corresponding sides and angles equal by CPCTC, in correspondence order." },
+  area: { prompt: "Write a proof that a median of a triangle splits it into two triangles of equal area. Name the shared altitude and the equal bases.",
+    groups: [["midpoint", "Median hits the midpoint, so the two bases are equal."], ["altitude", "Both triangles share the same altitude from the opposite vertex."], ["equal area", "Equal bases times same altitude over two: equal areas."]],
+    expl: "Equal bases (midpoint) and same altitude give equal areas by ½·base·height." },
+  similarity: { prompt: "Write a proof that if lengths scale by k, areas scale by k squared. Use base and height of a triangle.",
+    groups: [["base", "Base scales by k."], ["height", "Height also scales by k."], ["k squared", "Area = ½(k·base)(k·height) = k squared times original."]],
+    expl: "Both base and height multiply by k, so area multiplies by k²." },
+  right: { prompt: "Write a proof that the altitude to the hypotenuse of a right triangle with legs a, b and hypotenuse c has length ab/c. Use area two ways.",
+    groups: [["area", "Compute area two ways."], ["ab", "Area from legs: ab/2."], ["ab/c", "Set ab/2 = c·h/2 and solve h = ab/c."]],
+    expl: "ab/2 = ch/2, so h = ab/c." },
+  altitude: { prompt: "Write a proof of the altitude theorem: right △ABC, altitude CD to hypotenuse, prove CD squared = AD times DB using similar triangles.",
+    groups: [["similar", "△ACD ~ △CBD by AA."], ["ad/cd", "Proportion AD/CD = CD/DB from correspondence."], ["cd squared", "Cross-multiply: CD squared = AD·DB."]],
+    expl: "△ACD ~ △CBD gives AD/CD = CD/DB, so CD² = AD·DB." },
+  special: { prompt: "Write a proof that the incenter of a triangle is equidistant from all three sides. Name the bisectors and the congruent triangles or angle-bisector theorem.",
+    groups: [["angle bisector", "Incenter is where angle bisectors meet; a point on a bisector is equidistant from the angle's sides."], ["equidistant", "Apply it at two vertices to chain all three distances equal."], ["sides", "Conclude equal distance to all three sides."]],
+    expl: "Each angle bisector gives equal distances to its two sides; chaining gives all three equal." },
+  quad: { prompt: "Write a proof that the diagonals of a parallelogram bisect each other. Name the congruent triangles, postulate, and CPCTC conclusions.",
+    groups: [["alternate interior", "Parallel sides give alternate interior angles at the diagonal intersection."], ["asa", "△AOB ≅ △COD by ASA with AB = CD."], ["bisect", "CPCTC: AO = OC and BO = OD, so diagonals bisect each other."]],
+    expl: "Alternate interior angles + AB=CD gives ASA; CPCTC gives AO=OC, BO=OD." },
+  circles: { prompt: "Write a proof that an inscribed angle is half its central angle on the same chord. Use radii forming isosceles triangles or cite the theorem with the arc.",
+    groups: [["inscribed", "Name the inscribed angle and its intercepted arc."], ["central", "Central angle equals the arc measure."], ["half", "Inscribed angle is half the arc, hence half the central angle."]],
+    expl: "Inscribed angle = ½ intercepted arc; central angle = arc; so inscribed = ½ central." }
+};
+function generatedBank(seed, tier, rnd, pick) {
+  tier = tier || 0;
+  var hard = tier >= 1, boss2 = tier >= 2;
+  function ri(a, b) { return a + Math.floor(rnd() * (b - a + 1)); }
+  function Q(id, skill, eyebrow, prompt, type, extra) {
+    var o = { id: "gen-" + id, skill: skill, eyebrow: (boss2 ? "Boss++ · " : hard ? "Boss+ · " : "Boss · ") + eyebrow,
+      prompt: prompt, type: type, difficulty: 5 + tier,
+      setup: extra.setup || "Sketch it. Label givens, mark the goal, then compute or prove.",
+      instruction: extra.instruction || "Show the chain, not just the answer.",
+      hints: extra.hints, explanation: extra.explanation, success: extra.success || "Chained and precise. That is the level." };
+    ["options","correctOptionIds","matchingRows","fillBlanks","numericAnswer","keywordGroups","placeholder","starter"].forEach(function (k) {
+      if (extra[k] !== undefined) o[k] = extra[k];
+    });
+    return hq(o);
+  }
+  function F(id, label, value) { return { id: id, label: label, inputMode: "numeric", correct: [String(value)] }; }
+  function CHOICE(id, skill, eyebrow, prompt, correct, wrongs, hints, explanation, setup) {
+    var opts = [hopt("a", correct)].concat(wrongs.map(function (w, i) { return hopt("bcdef"[i], w); }));
+    return Q(id, skill, eyebrow, prompt, "choice", { options: opts, correctOptionIds: ["a"], hints: hints, explanation: explanation, setup: setup });
+  }
+  var out = [];
+  var a, b, c, d, x, y, z;
+  /* foundations */
+  a = ri(4, 14) * 2; b = ri(3, 12) * 2; // AB=a, BC=b, AC even
+  out.push(Q("found-seg", "foundations", "Ch 1 Foundations",
+    "Points A, B, C collinear in order. AB = " + a + ", BC = " + b + ", M is midpoint of AC, N is midpoint of BC. Find AC, AM, and MN.",
+    "fill", { fillBlanks: [F("ac", "AC", a + b), F("am", "AM", (a + b) / 2), F("mn", "MN", Math.abs(a + b / 2 - (a + b) / 2))],
+      hints: ["AC = AB + BC. M halves AC; N halves BC from B.", "MN is the gap between positions of M and N on the line."],
+      explanation: "AC=" + (a + b) + ", AM=" + ((a + b) / 2) + ", N is at " + (a + b / 2) + " from A, so MN=" + Math.abs(a + b / 2 - (a + b) / 2) + "." }));
+  x = ri(6, 20); a = ri(2, 5); b = ri(1, 20); c = ri(2, 5);
+  var compTotal = pick([90, 180]); d = compTotal - (a + c) * x - b;
+  out.push(Q("found-ang-eq", "foundations", "Ch 1 Foundations",
+    "Two angles measure (" + a + "x + " + b + ")° and (" + c + "x " + (d < 0 ? "− " + (-d) : "+ " + d) + ")°. They are " + (compTotal === 90 ? "complementary" : "supplementary") + ". Find x and both angle measures.",
+    "fill", { fillBlanks: [F("x", "x", x), F("a1", "First angle (degrees)", a * x + b), F("a2", "Second angle (degrees)", c * x + d)],
+      hints: [(compTotal === 90 ? "Complementary sums to 90." : "Supplementary sums to 180.") + " Set up one equation.", "Solve, then substitute into both expressions and check the sum."],
+      explanation: "x=" + x + "; angles " + (a * x + b) + "° and " + (c * x + d) + "°, summing to " + compTotal + "°." }));
+  var claims = [
+    ["Every quadrilateral has diagonals that bisect each other.", "A kite whose diagonals do not bisect each other", "Ten parallelograms where it works", "A square with equal diagonals", "Nothing; it is a definition"],
+    ["Every isosceles triangle is equilateral.", "An isosceles triangle with sides 5, 5, 8", "An equilateral triangle, which is isosceles", "Measuring three isosceles triangles", "The base angles theorem"],
+    ["If two angles are supplementary, they form a linear pair.", "Two supplementary angles in different figures, not adjacent", "A straight line split by a ray", "Vertical angles", "Complementary angles"],
+    ["Every rhombus is a square.", "A rhombus with angles 60° and 120°", "A square, which is a rhombus", "A rectangle with equal sides measured once", "Diagonals bisecting each other"]];
+  var cl = pick(claims);
+  out.push(CHOICE("found-counter", "foundations", "Ch 1 Foundations",
+    "Claim: '" + cl[0] + "' What refutes it?", cl[1], [cl[2], cl[3], cl[4]],
+    ["'Every' falls to one counterexample.", "Confirming examples never prove a universal claim."],
+    "One valid counterexample refutes a universal claim: " + cl[1] + "."));
+  x = ri(3, 12); a = ri(2, 4); b = ri(1, 15); c = ri(1, 3); d = a * x + b - c * x;
+  out.push(Q("found-mid-alg", "foundations", "Ch 1 Foundations",
+    "M is the midpoint of AB. AM = " + a + "x + " + b + " and MB = " + c + "x " + (d < 0 ? "− " + (-d) : "+ " + d) + ". Find x and AB.",
+    "fill", { fillBlanks: [F("x", "x", x), F("ab", "AB", 2 * (a * x + b))].concat(hard ? [F("am", "AM", a * x + b)] : []),
+      hints: ["Midpoint means AM = MB. One equation.", "AB is twice either half."],
+      explanation: "x=" + x + ", AM=" + (a * x + b) + ", AB=" + (2 * (a * x + b)) + "." }));
+  /* angles */
+  x = ri(8, 24); a = ri(2, 6); b = ri(0, 25); c = ri(1, 5); if (c === a) c += 1; d = (a - c) * x + b;
+  out.push(Q("ang-parallel", "angles", "Ch 2 Angles",
+    "Parallel lines cut by a transversal: corresponding angles are (" + a + "x + " + b + ")° and (" + c + "x " + (d < 0 ? "− " + (-d) : "+ " + d) + ")°. Find x, the angle, and its same-side interior partner.",
+    "fill", { fillBlanks: [F("x", "x", x), F("ang", "Angle (degrees)", a * x + b), F("supp", "Same-side partner (degrees)", 180 - (a * x + b))],
+      hints: ["Corresponding angles on parallel lines are equal.", "Same-side interiors are supplementary."],
+      explanation: "x=" + x + ", angle=" + (a * x + b) + "°, partner=" + (180 - (a * x + b)) + "°." }));
+  a = pick([36, 44, 52, 38, 46]); b = a + pick([64, 72, 80, 68]); // A=a, exterior=b, B=b-a even?
+  if ((b - a) % 2) b += 1;
+  out.push(Q("ang-ext-bis", "angles", "Ch 2 Angles",
+    "In △ABC, ∠A = " + a + "°, exterior angle at C is " + b + "°. Bisector of ∠B meets AC at D. Find ∠B, ∠ABD, ∠ADB" + (hard ? ", and ∠BDC" : "") + ".",
+    "fill", { fillBlanks: [F("b", "∠B (degrees)", b - a), F("abd", "∠ABD (degrees)", (b - a) / 2), F("adb", "∠ADB (degrees)", 180 - a - (b - a) / 2)].concat(hard ? [F("bdc", "∠BDC (degrees)", a + (b - a) / 2)] : []),
+      hints: ["Exterior = sum of remote interiors: " + b + " = " + a + " + ∠B.", "Halve ∠B, then angle-sum in △ABD. ∠BDC is supplementary to ∠ADB."],
+      explanation: "∠B=" + (b - a) + "°, ∠ABD=" + ((b - a) / 2) + "°, ∠ADB=" + (180 - a - (b - a) / 2) + "°." }));
+  x = ri(18, 38); a = ri(5, 30);
+  out.push(Q("ang-straight", "angles", "Ch 2 Angles",
+    "Three angles on a straight line measure x°, 2x°, and (x + " + a + ")°. Find x and the largest angle.",
+    "fill", { fillBlanks: [F("x", "x", (180 - a) / 4), F("big", "Largest angle (degrees)", Math.max(2 * (180 - a) / 4, (180 - a) / 4 + a))],
+      hints: ["Straight line: sum 180. 4x + " + a + " = 180.", "Compute all three, then pick the largest; do not assume 2x wins."],
+      explanation: "x=" + ((180 - a) / 4) + "; angles " + ((180 - a) / 4) + "°, " + (2 * (180 - a) / 4) + "°, " + ((180 - a) / 4 + a) + "°." }));
+  x = ri(10, 26); a = ri(3, 6); b = ri(0, 20); c = ri(2, 5); d = 180 - (a + c) * x - b;
+  out.push(Q("ang-sameside", "angles", "Ch 2 Angles",
+    "Same-side interior angles between parallel lines measure (" + a + "x + " + b + ")° and (" + c + "x " + (d < 0 ? "− " + (-d) : "+ " + d) + ")°. Find x and both angles.",
+    "fill", { fillBlanks: [F("x", "x", x), F("a1", "First angle (degrees)", a * x + b), F("a2", "Second angle (degrees)", c * x + d)],
+      hints: ["Same-side interiors are supplementary, not equal.", "Sum the expressions, set equal to 180."],
+      explanation: "x=" + x + "; angles " + (a * x + b) + "° and " + (c * x + d) + "°." }));
+  /* pair */
+  var pairScen = [
+    ["Isosceles △ABC, AB = AC, M midpoint of BC. Goal: AM ⊥ BC.", "△ABM ≅ △ACM by SSS, then CPCTC: ∠AMB = ∠AMC, supplementary so each 90°", "△ABM ≅ △ACM by SAS using ∠B = ∠C as given", "Median to base is automatically perpendicular, no proof needed", "△ABM ≅ △ACM by AAA"],
+    ["Parallelogram ABCD, diagonal BD. Goal: AB = CD.", "△ABD ≅ △CDB by ASA (alternate interior angles, BD shared), then CPCTC", "△ABD ≅ △CDB by SSS using AB = CD as ingredient", "Opposite sides are equal by definition of parallelogram", "△ABC ≅ △CDA by SAS with no angle given"],
+    ["Kite ABCD, AB = AD, CB = CD, diagonal AC. Goal: ∠B = ∠D.", "△ABC ≅ △ADC by SSS (AC shared), then CPCTC", "△ABC ≅ △ADC by SAS using ∠B = ∠D", "Kite angles are equal by definition", "△ABD ≅ △CBD by ASA with no angles given"],
+    ["P on bisector of ∠A, PE ⊥ AB, PF ⊥ AC. Goal: PE = PF.", "△APE ≅ △APF by AAS (right angles, bisected angle, AP shared), then CPCTC", "△APE ≅ △APF by SSS using PE = PF as ingredient", "Perpendiculars from a point are always equal", "△APE ≅ △APF by HL with no hypotenuse named"],
+    ["AB ∥ CD, AD ∥ BC, diagonal AC. Goal: ∠B = ∠D.", "△ABC ≅ △CDA by ASA (alternate interior pairs, AC shared), then CPCTC", "△ABC ≅ △CDA by SSS using AB = CD and BC = DA as givens", "Parallelogram angles need no proof", "△ABD ≅ △CDB by SAS using ∠A = ∠C"]];
+  var ps = pick(pairScen);
+  out.push(CHOICE("pair-scen", "pair", "Pair Choice", ps[0] + " Choose the full proof skeleton.", ps[1], [ps[2], ps[3], ps[4]],
+    ["Goal pieces first: which triangles contain them?", "Only use given + definitions + shared. CPCTC is last."],
+    ps[1] + "."));
+  var trapScen = [
+    ["Two triangles have two pairs of equal sides and a non-included equal angle (SSA).", "Not enough: SSA is ambiguous and proves nothing in general", "Congruent by SSA postulate", "Congruent by SAS, angle position does not matter", "Similar, therefore congruent"],
+    ["Two triangles have all three angles equal (AAA).", "Similar, not necessarily congruent; sizes can differ", "Congruent by AAA postulate", "Congruent if one side looks equal in the diagram", "Congruent by ASA with any side"],
+    ["Right triangles: hypotenuse and one leg equal (HL).", "Congruent by HL, a valid right-triangle postulate", "Invalid like SSA in all cases", "Only similar", "Congruent by AAA"],
+    ["Two triangles: two angles and a non-included side equal (AAS).", "Congruent by AAS", "Invalid; only ASA works", "Similar only", "Congruent only if the side is included"]];
+  var ts = pick(trapScen);
+  out.push(CHOICE("pair-trap", "pair", "Pair Choice", ts[0] + " What follows?", ts[1], [ts[2], ts[3], ts[4]],
+    ["Which postulates are actually valid: SSS, SAS, ASA, AAS, HL.", "SSA and AAA are the classic traps."],
+    ts[1] + "."));
+  out.push(CHOICE("pair-chain", "pair", "Pair Choice",
+    "First you prove △ABC ≅ △DEF. Then G on BC and H on EF with BG = EH. Goal: AG = DH. Step two pair?",
+    "△ABG ≅ △DEH by SAS (AB = DE and ∠B = ∠E from step one, BG = EH given)",
+    ["△ABG ≅ △DEH by SSS using AG = DH as ingredient", "△ABC ≅ △DEF again, AG = DH directly by CPCTC", "△AGC ≅ △DHF by ASA with no angles sourced"],
+    ["AG and DH are not corresponding parts of the first pair; they need their own triangles.", "Step one CPCTC supplies AB = DE and ∠B = ∠E."],
+    "△ABG ≅ △DEH by SAS using step-one CPCTC; AG = DH by CPCTC."));
+  a = ri(30, 70);
+  out.push(Q("pair-corresp", "pair", "Pair Choice",
+    "△ABC ≅ △XYZ with A↔X, B↔Y, C↔Z. ∠A = " + a + "°, ∠Y = 55°, BC = 11. Find ∠C, YZ, and ∠X.",
+    "fill", { fillBlanks: [F("c", "∠C (degrees)", 180 - a - 55), F("yz", "YZ", 11), F("x", "∠X (degrees)", a)],
+      hints: ["Correspondence order maps B to Y, so ∠B = 55°.", "BC corresponds to YZ; ∠A corresponds to ∠X."],
+      explanation: "∠B=55°, ∠C=" + (180 - a - 55) + "°, YZ=BC=11, ∠X=∠A=" + a + "°." }));
+  /* source */
+  var srcRows = [
+    ["∠BAC = ∠DCA (AB ∥ CD)", "alt", [["alt", "Alternate interior angles"], ["vert", "Vertical angles"], ["mid", "Midpoint definition"], ["cpctc", "CPCTC"]]],
+    ["AM = MC (M midpoint of AC)", "mid", [["mid", "Midpoint definition"], ["alt", "Alternate interior angles"], ["shared", "Shared side"], ["given", "Given"]]],
+    ["AC = CA", "shared", [["shared", "Reflexive / shared side"], ["mid", "Midpoint definition"], ["vert", "Vertical angles"], ["cpctc", "CPCTC"]]],
+    ["∠AOB = ∠COD (diagonals cross at O)", "vert", [["vert", "Vertical angles"], ["alt", "Alternate interior angles"], ["mid", "Midpoint definition"], ["given", "Given"]]]];
+  out.push(Q("source-match", "source", "Ingredient Sourcing",
+    "Match every ingredient to its source. Figure: parallelogram ABCD, diagonals cross at O, M midpoint of AC.",
+    "matching", { matchingRows: srcRows.map(function (r, i) {
+        return { id: "r" + i, label: r[0], correctOptionId: r[1], options: r[2].map(function (o) { return hopt(o[0] + i, o[1]); }),
+          // fix correct id to suffixed form below
+        };
+      }).map(function (row, i) { row.correctOptionId = srcRows[i][1] + i; return row; }),
+      hints: ["Parallel lines own alternate interior; crossing lines own vertical.", "Midpoint and reflexive need no parallel lines."],
+      explanation: "Alternate interior, midpoint, reflexive, vertical — each ingredient sourced." }));
+  var circScen = [
+    ["Goal △PQR ≅ △SRQ, given PQ = SR, PR = SQ. Classmate uses ∠P = ∠S by CPCTC as ingredient.", "Circular: CPCTC is output only; third ingredient QR shared gives SSS", "Valid: CPCTC works anytime", "Valid if angles look equal", "Use AAA instead"],
+    ["Goal: diagonals of parallelogram bisect each other. Classmate assumes AO = OC to prove the triangles congruent.", "Circular: AO = OC is the goal; prove ASA first, then CPCTC", "Valid: midpoint is given by the diagram", "Valid by definition of diagonal", "Use SSS with AO = OC"],
+    ["Goal EF ∥ BC with E, F midpoints. Classmate uses ∠AEF = ∠B by CPCTC from △AEF ≅ △ABC.", "Wrong tool: triangles are similar not congruent; use ratio 1/2 + shared angle", "Valid: midpoints make congruent triangles", "Valid: EF = BC", "Use HL"]];
+  var cs = pick(circScen);
+  out.push(CHOICE("source-circular", "source", "Ingredient Sourcing", cs[0] + " What is wrong and what is right?", cs[1], [cs[2], cs[3], cs[4]],
+    ["Is the claimed ingredient actually the goal in disguise?", "CPCTC and goal equalities are outputs."],
+    cs[1] + "."));
+  var srcChoice = [
+    ["E, F midpoints of AB, AC in △ABC. AE = ½AB. Source?", "Midpoint definition", "CPCTC", "Alternate interior angles", "Vertical angles"],
+    ["AB ∥ CD cut by AC. ∠BAC = ∠DCA. Source?", "Alternate interior angles", "Midpoint definition", "Reflexive property", "Isosceles triangle theorem"],
+    ["Isosceles △ABC, AB = AC. ∠B = ∠C. Source?", "Base angles theorem (isosceles)", "Alternate interior angles", "CPCTC before any congruence", "Vertical angles"],
+    ["Diagonals cross at O. ∠AOD = ∠COB. Source?", "Vertical angles", "Alternate interior angles", "Midpoint definition", "Shared side"]];
+  var sc = pick(srcChoice);
+  out.push(CHOICE("source-id", "source", "Ingredient Sourcing", sc[0], sc[1], [sc[2], sc[3], sc[4]],
+    ["What in the figure forces this equality?", "Name the definition or theorem, not the goal."],
+    sc[1] + "."));
+  out.push(CHOICE("source-halves", "source", "Ingredient Sourcing",
+    "AB = AC, D midpoint of AB, E midpoint of AC. Prove BD = CE: source chain?",
+    "BD = ½AB and CE = ½AC by midpoint; halves of equal lengths are equal",
+    ["BD = CE by CPCTC before proving any triangles congruent", "BD = CE because D and E look symmetric", "BD = CE by alternate interior angles"],
+    ["Midpoints give halves first.", "Equal wholes have equal halves."],
+    "Midpoint definitions plus halves of equal sides."));
+  /* conclusion */
+  a = ri(30, 60); b = ri(45, 75);
+  out.push(Q("concl-cpctc", "conclusion", "Precise Conclusions",
+    "△ABC ≅ △DEF, A↔D, B↔E, C↔F. ∠A = " + a + "°, ∠E = " + b + "°, BC = 13, DF = 10. Find ∠F, EF, AC, ∠D.",
+    "fill", { fillBlanks: [F("f", "∠F (degrees)", 180 - a - b), F("ef", "EF", 13), F("ac", "AC", 10), F("d", "∠D (degrees)", a)],
+      hints: ["Map correspondence first: B↔E so ∠B = " + b + "°.", "BC↔EF, AC↔DF, A↔D."],
+      explanation: "∠F=" + (180 - a - b) + "°, EF=13, AC=10, ∠D=" + a + "°." }));
+  out.push(Q("concl-midpoint", "conclusion", "Precise Conclusions",
+    "Diagonals of PQRS intersect at O; △POQ ≅ △ROS and △POS ≅ △ROQ. Write the precise conclusion about O and both diagonals.",
+    "text", { placeholder: "O is ...", starter: "O is ",
+      keywordGroups: [
+        { terms: ["midpoint of pr", "bisects pr", "po equals or", "po = or"], missingHint: "PO corresponds to RO: say what O is for diagonal PR." },
+        { terms: ["midpoint of qs", "bisects qs", "qo equals os", "qo = os"], missingHint: "Now diagonal QS: QO corresponds to SO." }],
+      hints: ["CPCTC twice.", "O is midpoint of PR and of QS."],
+      explanation: "PO=RO and QO=SO, so diagonals bisect each other." }));
+  a = ri(28, 58); b = a + ri(45, 80);
+  out.push(Q("concl-exterior", "conclusion", "Precise Conclusions",
+    "△ABC: ∠A = " + a + "°, exterior angle at C = " + b + "°. Find ∠B, ∠ACB" + (hard ? ", and exterior angle at B" : "") + ".",
+    "fill", { fillBlanks: [F("b", "∠B (degrees)", b - a), F("acb", "∠ACB (degrees)", 180 - b)].concat(hard ? [F("extb", "Exterior at B (degrees)", 180 - (b - a))] : []),
+      hints: ["Exterior at C = ∠A + ∠B.", "Interior and exterior at a vertex are supplementary."],
+      explanation: "∠B=" + (b - a) + "°, ∠ACB=" + (180 - b) + "°." }));
+  out.push(CHOICE("concl-precise", "conclusion", "Precise Conclusions",
+    "P on angle bisector, PE ⊥ AB, PF ⊥ AC, △APE ≅ △APF proved. Precise conclusion?",
+    "P is the same distance from side AB as from side AC (PE = PF)",
+    ["P is the same distance from points E and F as from A", "E and F are midpoints", "PE and PF are parallel", "P is the midpoint of EF"],
+    ["Distance from a point to a side means perpendicular distance.", "CPCTC gives PE = PF; say what that means precisely."],
+    "PE = PF by CPCTC: P is equidistant from sides AB and AC."));
+  /* area */
+  a = ri(10, 18); b = ri(8, 14); c = ri(3, 7); d = ri(2, 5);
+  out.push(Q("area-composite", "area", "Ch 4 Perimeter + Area",
+    "L-shape: " + a + "×" + b + " rectangle with " + c + "×" + d + " corner notch removed. Find area and perimeter.",
+    "fill", { fillBlanks: [F("area", "Area", a * b - c * d), F("perim", "Perimeter", 2 * (a + b))],
+      hints: ["Area subtracts the notch.", "Perimeter: notch edges replace removed outer edges exactly."],
+      explanation: "Area=" + (a * b - c * d) + "; perimeter unchanged " + (2 * (a + b)) + "." }));
+  a = pick([18, 24, 27, 30, 36]);
+  out.push(Q("area-median", "area", "Ch 4 Perimeter + Area",
+    "Median AM: area △ABM = " + a + ". D on AM with AD:DM = 2:1. Find area △ACM, △ABC, △BDC.",
+    "fill", { fillBlanks: [F("acm", "Area △ACM", a), F("abc", "Area △ABC", 2 * a), F("bdc", "Area △BDC", 2 * a / 3)],
+      hints: ["Median halves area: equal bases, same altitude.", "△BDC altitude is 1/3 of whole on base BC."],
+      explanation: "△ACM=" + a + ", △ABC=" + (2 * a) + ", △BDC=" + (2 * a / 3) + "." }));
+  a = ri(6, 14); b = a + ri(4, 12); if ((a + b) % 2) b += 1; c = ri(4, 10);
+  out.push(Q("area-trapezoid", "area", "Ch 4 Perimeter + Area",
+    "Trapezoid bases " + a + " and " + b + ", height " + c + ", legs 5 and 7. Find midsegment, area, perimeter.",
+    "fill", { fillBlanks: [F("mid", "Midsegment", (a + b) / 2), F("area", "Area", (a + b) / 2 * c), F("perim", "Perimeter", a + b + 12)],
+      hints: ["Midsegment averages bases; area = midsegment × height.", "Perimeter adds all four sides; height is not a side."],
+      explanation: "Midsegment=" + ((a + b) / 2) + ", area=" + ((a + b) / 2 * c) + ", perimeter=" + (a + b + 12) + "." }));
+  a = ri(8, 16); b = ri(5, 11); c = b + ri(2, 6);
+  out.push(Q("area-parallelogram", "area", "Ch 4 Perimeter + Area",
+    "Parallelogram base " + a + ", slanted side " + c + ", height to base " + b + ". Find area and perimeter. Trap: which number is not in the area?",
+    "fill", { fillBlanks: [F("area", "Area", a * b), F("perim", "Perimeter", 2 * (a + c))],
+      hints: ["Area = base × height, not base × slanted side.", "Perimeter uses both side lengths."],
+      explanation: "Area=" + (a * b) + " (slanted side " + c + " excluded); perimeter=" + (2 * (a + c)) + "." }));
+  /* similarity */
+  var simPairs = [[3, 6], [4, 6], [2, 5], [3, 5], [4, 10], [5, 10], [2, 3], [3, 4]];
+  var sp = pick(simPairs); a = sp[0]; b = sp[1]; c = pick([12, 18, 20, 27, 36, 45]);
+  var k = b / a;
+  out.push(Q("sim-scale", "similarity", "Similarity + Area",
+    "Similar triangles, corresponding lengths " + a + " and " + b + ", smaller area " + c + ". Find larger area and perimeter ratio smaller:larger as a fraction.",
+    "fill", { fillBlanks: [F("big", "Larger area", c * k * k), F("perim", "Perimeter ratio smaller:larger", a / b)],
+      hints: ["k = " + b + "/" + a + "; areas scale k², perimeters k.", "Reduced fractions count for the ratio."],
+      explanation: "Larger area=" + (c * k * k) + "; perimeter ratio=" + a + "/" + b + "." }));
+  var rev = pick([[50, 18, 15], [32, 8, 12], [75, 27, 20], [48, 12, 14], [98, 50, 21]]);
+  out.push(Q("sim-reverse", "similarity", "Similarity + Area",
+    "Similar triangles areas " + rev[0] + " (larger) and " + rev[1] + " (smaller). Side in larger is " + rev[2] + ". Find corresponding side in smaller.",
+    "number", { numericAnswer: rev[2] * Math.sqrt(rev[1] / rev[0]), placeholder: "Length",
+      hints: ["Area ratio first, then square-root it for lengths.", "Direction: smaller side = larger × √(small area / big area)."],
+      explanation: "Length ratio √(" + rev[1] + "/" + rev[0] + "); side=" + (rev[2] * Math.sqrt(rev[1] / rev[0])) + "." }));
+  var trapR = pick([[2, 1, 20], [3, 1, 27], [1, 2, 12], [3, 2, 36], [1, 1, 16]]);
+  var whole = trapR[2] * Math.pow(trapR[0] + trapR[1], 2) / (trapR[0] * trapR[0]);
+  out.push(Q("sim-trapezoid", "similarity", "Similarity + Area",
+    "DE ∥ BC, AD:DB = " + trapR[0] + ":" + trapR[1] + ", area △ADE = " + trapR[2] + ". Find area △ABC and trapezoid DBCE.",
+    "fill", { fillBlanks: [F("whole", "Area △ABC", whole), F("trap", "Area trapezoid DBCE", whole - trapR[2])],
+      hints: ["AD is " + trapR[0] + "/" + (trapR[0] + trapR[1]) + " of AB; area scale is that squared.", "Whole minus small triangle is the trapezoid."],
+      explanation: "Area scale (" + (trapR[0] + trapR[1]) + "/" + trapR[0] + ")²; △ABC=" + whole + ", trapezoid=" + (whole - trapR[2]) + "." }));
+  a = ri(10, 24) * 2;
+  out.push(Q("sim-midsegment", "similarity", "Similarity + Area",
+    "E, F midpoints of AB, AC. BC = " + a + ", area △ABC = 80. Find EF, area △AEF, area trapezoid EBCF.",
+    "fill", { fillBlanks: [F("ef", "EF", a / 2), F("aef", "Area △AEF", 20), F("trap", "Area trapezoid EBCF", 60)],
+      hints: ["Midsegment is half the base; length scale 1/2.", "Area scale 1/4, so small triangle is 20 of 80."],
+      explanation: "EF=" + (a / 2) + ", △AEF=20, trapezoid=60." }));
+  /* right */
+  var triples = [[3,4,5],[6,8,10],[9,12,15],[12,16,20],[5,12,13],[8,15,17],[7,24,25],[20,21,29]];
+  var tr = pick(triples);
+  out.push(Q("right-triple", "right", "Ch 6 Right Triangles",
+    "Right triangle legs " + tr[0] + " and " + tr[1] + ". Find hypotenuse, perimeter, area, altitude to hypotenuse.",
+    "fill", { fillBlanks: [F("hyp", "Hypotenuse", tr[2]), F("perim", "Perimeter", tr[0] + tr[1] + tr[2]), F("area", "Area", tr[0] * tr[1] / 2), F("alt", "Altitude to hypotenuse", tr[0] * tr[1] / tr[2])],
+      hints: ["Pythagoras or recognize the triple.", "Altitude: area two ways, ab/c."],
+      explanation: "Hyp=" + tr[2] + ", perim=" + (tr[0] + tr[1] + tr[2]) + ", area=" + (tr[0] * tr[1] / 2) + ", altitude=" + tr[0] + "·" + tr[1] + "/" + tr[2] + "." }));
+  a = pick([10, 14, 18, 22, 26]);
+  out.push(Q("right-special", "right", "Ch 6 Right Triangles",
+    "30-60-90 triangle hypotenuse " + a + ". Find short leg, long leg (exact form counts), and area (decimal counts).",
+    "fill", { fillBlanks: [F("short", "Short leg", a / 2), F("long", "Long leg", a / 2 * Math.sqrt(3)), F("area", "Area", a * a * Math.sqrt(3) / 8)],
+      hints: ["Ratios 1 : √3 : 2.", "Area = ½ · short · long. Exact sqrt forms accepted."],
+      explanation: "Short=" + (a / 2) + ", long=" + (a / 2) + "√3, area=" + (a * a / 8) + "√3." }));
+  var boxes = [[3,4,12],[6,8,24],[2,3,6],[4,3,12],[8,6,24]];
+  var bx = pick(boxes);
+  out.push(Q("right-box", "right", "Ch 6 Right Triangles",
+    "Box " + bx[0] + "×" + bx[1] + "×" + bx[2] + ". Find " + bx[0] + "×" + bx[1] + " face diagonal, space diagonal, surface area.",
+    "fill", { fillBlanks: [F("face", "Face diagonal", Math.hypot(bx[0], bx[1])), F("space", "Space diagonal", Math.hypot(bx[0], bx[1], bx[2])), F("surf", "Surface area", 2 * (bx[0] * bx[1] + bx[1] * bx[2] + bx[0] * bx[2]))],
+      hints: ["Pythagoras on the face, then again through the box.", "Surface area: three face pairs."],
+      explanation: "Face=" + Math.hypot(bx[0], bx[1]) + ", space=" + Math.hypot(bx[0], bx[1], bx[2]) + ", surface=" + (2 * (bx[0] * bx[1] + bx[1] * bx[2] + bx[0] * bx[2])) + "." }));
+  a = ri(5, 14);
+  out.push(Q("right-isosceles", "right", "Ch 6 Right Triangles",
+    "45-45-90 triangle leg " + a + ". Find hypotenuse (exact), area, perimeter (decimal counts).",
+    "fill", { fillBlanks: [F("hyp", "Hypotenuse", a * Math.sqrt(2)), F("area", "Area", a * a / 2), F("perim", "Perimeter", 2 * a + a * Math.sqrt(2))],
+      hints: ["Ratios 1 : 1 : √2.", "Area = leg²/2."],
+      explanation: "Hyp=" + a + "√2, area=" + (a * a / 2) + ", perimeter=" + (2 * a) + "+" + a + "√2." }));
+  /* altitude */
+  var altPairs = [[4,9],[2,8],[3,12],[5,20],[8,18],[9,16],[6,24],[12,27]];
+  var ap = pick(altPairs);
+  out.push(Q("alt-geomean", "altitude", "Altitude",
+    "Right △ABC, altitude CD to hypotenuse, AD = " + ap[0] + ", DB = " + ap[1] + ". Find CD, AC, BC (exact forms count).",
+    "fill", { fillBlanks: [F("cd", "CD", Math.sqrt(ap[0] * ap[1])), F("ac", "AC", Math.sqrt(ap[0] * (ap[0] + ap[1]))), F("bc", "BC", Math.sqrt(ap[1] * (ap[0] + ap[1])))],
+      hints: ["CD² = AD·DB. Legs: AC² = AD·AB, BC² = DB·AB.", "AB = " + (ap[0] + ap[1]) + ". Exact sqrt forms accepted."],
+      explanation: "CD=√" + (ap[0] * ap[1]) + ", AC=√" + (ap[0] * (ap[0] + ap[1])) + ", BC=√" + (ap[1] * (ap[0] + ap[1])) + "." }));
+  var revAlt = pick([[12,9],[8,4],[6,4],[15,9],[10,5]]);
+  out.push(Q("alt-reverse", "altitude", "Altitude",
+    "Altitude CD = " + revAlt[0] + ", piece AD = " + revAlt[1] + ". Find DB, AB" + (hard ? ", and AC" : "") + ".",
+    "fill", { fillBlanks: [F("db", "DB", revAlt[0] * revAlt[0] / revAlt[1]), F("ab", "AB", revAlt[1] + revAlt[0] * revAlt[0] / revAlt[1])].concat(hard ? [F("ac", "AC", Math.sqrt(revAlt[1] * (revAlt[1] + revAlt[0] * revAlt[0] / revAlt[1])))] : []),
+      hints: ["CD² = AD·DB, solve for DB.", "AB = AD + DB; AC² = AD·AB."],
+      explanation: "DB=" + (revAlt[0] * revAlt[0] / revAlt[1]) + ", AB=" + (revAlt[1] + revAlt[0] * revAlt[0] / revAlt[1]) + "." }));
+  a = pick([4, 9, 16, 25]); b = a + pick([5, 12, 20, 11]);
+  out.push(Q("alt-leg", "altitude", "Altitude",
+    "AD = " + a + ", hypotenuse AB = " + b + ", altitude CD. Find DB, AC, CD (exact forms count).",
+    "fill", { fillBlanks: [F("db", "DB", b - a), F("ac", "AC", Math.sqrt(a * b)), F("cd", "CD", Math.sqrt(a * (b - a)))],
+      hints: ["DB = AB − AD.", "AC² = AD·AB; CD² = AD·DB."],
+      explanation: "DB=" + (b - a) + ", AC=√" + (a * b) + ", CD=√" + (a * (b - a)) + "." }));
+  out.push(CHOICE("alt-similar", "altitude", "Altitude",
+    "Right △ABC, altitude CD. Which similarity + proportion is correct?",
+    "△ACD ~ △CBD, so AD/CD = CD/DB",
+    ["△ACD ~ △BCD, so AD/BC = CD/BD", "Small triangles are congruent, AD = CD", "Only the big triangle is similar to one small triangle"],
+    ["Match acute angles in order.", "Altitude theorem is similarity in disguise."],
+    "△ACD ~ △CBD (AA); AD/CD = CD/DB."));
+  /* special */
+  a = pick([15, 18, 21, 24, 27, 30]); b = pick([12, 18, 24]);
+  out.push(Q("special-centroid", "special", "Ch 7 Special Parts",
+    "Centroid G on median AM = " + a + " and median BN = " + b + ". Find AG, GM, BG, GN.",
+    "fill", { fillBlanks: [F("ag", "AG", a * 2 / 3), F("gm", "GM", a / 3), F("bg", "BG", b * 2 / 3), F("gn", "GN", b / 3)],
+      hints: ["Centroid splits medians 2:1, vertex side longer.", "Apply to both medians."],
+      explanation: "AG=" + (a * 2 / 3) + ", GM=" + (a / 3) + ", BG=" + (b * 2 / 3) + ", GN=" + (b / 3) + "." }));
+  a = pick([44, 52, 60, 48]); b = pick([56, 64, 72, 68]);
+  out.push(Q("special-incenter", "special", "Ch 7 Special Parts",
+    "△ABC ∠A = " + a + "°, ∠B = " + b + "°, I incenter, O circumcenter. Find ∠C, ∠BIC, ∠BOC.",
+    "fill", { fillBlanks: [F("c", "∠C (degrees)", 180 - a - b), F("bic", "∠BIC (degrees)", 90 + a / 2), F("boc", "∠BOC (degrees)", 2 * a)],
+      hints: ["∠BIC = 90 + ∠A/2. Derive it from half-angles if unsure.", "Central angle BOC doubles inscribed angle A."],
+      explanation: "∠C=" + (180 - a - b) + "°, ∠BIC=" + (90 + a / 2) + "°, ∠BOC=" + (2 * a) + "°." }));
+  out.push(CHOICE("special-centers", "special", "Ch 7 Special Parts",
+    "P equidistant from all sides, Q equidistant from all vertices, altitudes meet at H, medians meet at G. Name P, Q, H, G.",
+    "P incenter, Q circumcenter, H orthocenter, G centroid",
+    ["P circumcenter, Q incenter, H centroid, G orthocenter", "P centroid, Q orthocenter, H incenter, G circumcenter", "P incenter, Q centroid, H circumcenter, G orthocenter"],
+    ["Sides → angle bisectors. Vertices → perpendicular bisectors.", "Altitudes → orthocenter; medians → centroid."],
+    "Incenter, circumcenter, orthocenter, centroid."));
+  a = pick([24, 36, 48, 54]);
+  out.push(Q("special-median-area", "special", "Ch 7 Special Parts",
+    "Area △ABC = " + a + ", centroid G, median AM. Find area △ABM, area △BGC, area △AGB.",
+    "fill", { fillBlanks: [F("abm", "Area △ABM", a / 2), F("bgc", "Area △BGC", a / 3), F("agb", "Area △AGB", a / 3)],
+      hints: ["Median halves area.", "Centroid splits triangle into three equal-area pieces."],
+      explanation: "△ABM=" + (a / 2) + "; centroid thirds are each " + (a / 3) + "." }));
+  /* quad */
+  a = pick([57, 64, 73, 82, 118, 124]); b = ri(7, 15); c = ri(5, 12);
+  out.push(Q("quad-parallelogram", "quad", "Quadrilaterals Ch 8",
+    "Parallelogram ABCD ∠A = " + a + "°, AB = " + b + ", BC = " + c + ". Find ∠B, ∠C, ∠D, perimeter.",
+    "fill", { fillBlanks: [F("b", "∠B (degrees)", 180 - a), F("c", "∠C (degrees)", a), F("d", "∠D (degrees)", 180 - a), F("perim", "Perimeter", 2 * (b + c))],
+      hints: ["Opposite equal, consecutive supplementary.", "Perimeter: two of each side."],
+      explanation: "∠B=∠D=" + (180 - a) + "°, ∠C=" + a + "°, perimeter=" + (2 * (b + c)) + "." }));
+  var rho = pick([[16,12],[10,24],[18,24],[12,16],[20,48]]);
+  out.push(Q("quad-rhombus", "quad", "Quadrilaterals Ch 8",
+    "Rhombus diagonals " + rho[0] + " and " + rho[1] + ". Find side length and area.",
+    "fill", { fillBlanks: [F("side", "Side", Math.hypot(rho[0] / 2, rho[1] / 2)), F("area", "Area", rho[0] * rho[1] / 2)],
+      hints: ["Diagonals bisect at right angles: half-diagonals are legs.", "Area = half product of diagonals."],
+      explanation: "Side=" + Math.hypot(rho[0] / 2, rho[1] / 2) + ", area=" + (rho[0] * rho[1] / 2) + "." }));
+  a = ri(6, 14); b = a + ri(4, 14); if ((a + b) % 2) b += 1; c = ri(4, 11);
+  out.push(Q("quad-trapezoid", "quad", "Quadrilaterals Ch 8",
+    "Trapezoid bases " + a + " and " + b + ", height " + c + ". Find midsegment and area.",
+    "fill", { fillBlanks: [F("mid", "Midsegment", (a + b) / 2), F("area", "Area", (a + b) / 2 * c)],
+      hints: ["Midsegment averages bases.", "Area = midsegment × height."],
+      explanation: "Midsegment=" + ((a + b) / 2) + ", area=" + ((a + b) / 2 * c) + "." }));
+  a = pick([12, 16, 18, 24]); b = pick([10, 14, 20, 22]);
+  out.push(Q("quad-kite", "quad", "Quadrilaterals Ch 8",
+    "Kite diagonals " + a + " and " + b + ", perpendicular. Find area. One diagonal is bisected into " + (b / 2) + " and " + (b / 2) + "; the other splits " + (a / 3) + " and " + (2 * a / 3) + ". Find the two distinct side lengths (exact forms count).",
+    "fill", { fillBlanks: [F("area", "Area", a * b / 2), F("s1", "Shorter distinct side", Math.hypot(a / 3, b / 2)), F("s2", "Longer distinct side", Math.hypot(2 * a / 3, b / 2))],
+      hints: ["Kite area = half product of perpendicular diagonals.", "Sides are hypotenuses of half-diagonal right triangles."],
+      explanation: "Area=" + (a * b / 2) + "; sides √" + ((a / 3) * (a / 3) + (b / 2) * (b / 2)) + " and √" + ((2 * a / 3) * (2 * a / 3) + (b / 2) * (b / 2)) + "." }));
+  /* circles */
+  a = pick([74, 84, 96, 110, 128, 142]);
+  out.push(Q("circ-inscribed", "circles", "Circles Ch 12 preview",
+    "Central angle AOB = " + a + "°, C on major arc AB, D on minor arc AB. Find inscribed ∠ACB, major arc AB, and ∠ADB.",
+    "fill", { fillBlanks: [F("acb", "∠ACB (degrees)", a / 2), F("major", "Major arc AB (degrees)", 360 - a), F("adb", "∠ADB (degrees)", (360 - a) / 2)],
+      hints: ["Inscribed = half intercepted arc.", "C and D intercept opposite arcs; their angles are supplementary."],
+      explanation: "∠ACB=" + (a / 2) + "°, major arc=" + (360 - a) + "°, ∠ADB=" + ((360 - a) / 2) + "°." }));
+  var tan = pick([[12,8],[10,5],[15,9],[8,4],[20,16]]);
+  out.push(Q("circ-tangent", "circles", "Circles Ch 12 preview",
+    "Tangent PA = " + tan[0] + ", secant PBC with PB = " + tan[1] + ". Find PC and BC.",
+    "fill", { fillBlanks: [F("pc", "PC", tan[0] * tan[0] / tan[1]), F("bc", "BC", tan[0] * tan[0] / tan[1] - tan[1])],
+      hints: ["Power of a point: PA² = PB·PC.", "BC = PC − PB."],
+      explanation: "PC=" + (tan[0] * tan[0] / tan[1]) + ", BC=" + (tan[0] * tan[0] / tan[1] - tan[1]) + "." }));
+  var chord = pick([[16,6],[24,5],[10,12],[18,12],[8,3]]);
+  out.push(Q("circ-chord", "circles", "Circles Ch 12 preview",
+    "Chord length " + chord[0] + ", distance from center " + chord[1] + ". Find radius and diameter. Is a chord of " + (2 * Math.hypot(chord[0] / 2, chord[1]) + 2) + " possible? (yes/no)",
+    "fill", { fillBlanks: [F("radius", "Radius", Math.hypot(chord[0] / 2, chord[1])), F("diam", "Diameter", 2 * Math.hypot(chord[0] / 2, chord[1])),
+      { id: "possible", label: "Longer chord possible? (yes/no)", inputMode: "text", correct: ["no"] }],
+      hints: ["Perpendicular from center bisects chord: half-chord, distance, radius right triangle.", "No chord beats the diameter."],
+      explanation: "Radius=" + Math.hypot(chord[0] / 2, chord[1]) + ", diameter=" + (2 * Math.hypot(chord[0] / 2, chord[1])) + "; longer chord impossible." }));
+  a = pick([68, 76, 84, 92, 104]);
+  out.push(Q("circ-cyclic", "circles", "Circles Ch 12 preview",
+    "Cyclic quadrilateral ABCD, ∠A = " + a + "°, ∠B = 95°. Find ∠C, ∠D, and arc BCD measure if ∠A intercepts it.",
+    "fill", { fillBlanks: [F("c", "∠C (degrees)", 180 - a), F("d", "∠D (degrees)", 85), F("arc", "Arc BCD (degrees)", 2 * a)],
+      hints: ["Opposite angles of cyclic quadrilateral are supplementary.", "Inscribed angle A intercepts arc BCD: arc is double."],
+      explanation: "∠C=" + (180 - a) + "°, ∠D=85°, arc BCD=" + (2 * a) + "°." }));
+  /* proof-writing: one per skill, always in generated bank; tier>=1 these
+     are the backbone of Boss+/Boss++ remaining queues. */
+  Object.keys(PROOF_TASKS).forEach(function (skill) {
+    var p = PROOF_TASKS[skill];
+    out.push(Q("proof-" + skill, skill, "Proof writing", p.prompt, "text", {
+      placeholder: "Write the proof in precise sentences...", starter: "",
+      keywordGroups: p.groups.map(function (g) { return { terms: [g[0]], missingHint: g[1] }; }),
+      hints: ["Goal first, then ingredients with sources, then conclusion.", p.groups[0][1]],
+      explanation: p.expl, success: "Proof written, not just recognized. That is Boss work." }));
+  });
+  return out;
+}
+
+function hardBank(seed, tier) {
+  tier = tier || 0;
   var rngState = (seed * 2654435761) >>> 0 || 7;
   function rnd() { rngState = (rngState + 0x6D2B79F5) | 0; var t = Math.imul(rngState ^ rngState >>> 15, 1 | rngState); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }
   function pick(a) { return a[Math.floor(rnd() * a.length)]; }
+  function shuffleBank(bank) {
+    bank.forEach(function (item) {
+      var q = item.question;
+      function shuf(a) { if (!a) return a; a = a.slice(); for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(rnd() * (i + 1)); var t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
+      if (q.options) q.options = shuf(q.options);
+      if (q.matchingRows) q.matchingRows = shuf(q.matchingRows).map(function (r) { return Object.assign({}, r, { options: shuf(r.options) }); });
+      if (q.retest) { q.retest.options = q.options; q.retest.matchingRows = q.matchingRows; }
+    });
+    for (var i = bank.length - 1; i > 0; i--) {
+      var j = Math.floor(rnd() * (i + 1)); var tmp = bank[i]; bank[i] = bank[j]; bank[j] = tmp;
+    }
+    return bank;
+  }
+  if (tier > 0) {
+    // Boss+/Boss++: generated harder bank only, so ramped queue is new
+    // material (proof-writing + chained variants), not repeats.
+    return shuffleBank(generatedBank(seed, tier, rnd, pick));
+  }
   var sim = pick([[4, 10, 24], [6, 15, 40], [5, 15, 18], [8, 12, 36]]); // a,b,smallArea -> k=b/a
   var simK = sim[1] / sim[0], simBig = sim[2] * simK * simK;
   var alt = pick([[3, 27], [4, 16], [8, 18], [5, 45]]); var altCd = Math.sqrt(alt[0] * alt[1]);
@@ -4975,19 +5562,8 @@ function hardBank(seed) {
       explanation: "Incenter = angle bisectors, equidistant from sides. Circumcenter = perpendicular bisectors, equidistant from vertices. Orthocenter = altitudes.",
       success: "Centers sorted. Ch 7 map complete." })
   );
-  // Shuffle choice/matching option order (seeded) so position is not a tell.
-  bank.forEach(function (item) {
-    var q = item.question;
-    function shuf(a) { if (!a) return a; a = a.slice(); for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(rnd() * (i + 1)); var t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
-    if (q.options) q.options = shuf(q.options);
-    if (q.matchingRows) q.matchingRows = shuf(q.matchingRows).map(function (r) { return Object.assign({}, r, { options: shuf(r.options) }); });
-    if (q.retest) { q.retest.options = q.options; q.retest.matchingRows = q.matchingRows; }
-  });
-  // Seeded shuffle so Boss Run order is fresh each run.
-  for (var i = bank.length - 1; i > 0; i--) {
-    var j = Math.floor(rnd() * (i + 1)); var tmp = bank[i]; bank[i] = bank[j]; bank[j] = tmp;
-  }
-  return bank;
+  bank = bank.concat(generatedBank(seed, 0, rnd, pick));
+  return shuffleBank(bank);
 }
 function topicExplorerHtml() {
   var prof = loadProfile();
@@ -5000,13 +5576,14 @@ function topicExplorerHtml() {
       '<p class="small bold mt2" style="color:var(--teal)">' + esc(t.req) +
       (t.skill ? ' · your level ' + skillLv : ' · you are Level ' + level) + '</p>' +
       '<button type="button" class="btn-secondary mt3" data-action="topic-start" data-topic="' + t.id + '">Play ' +
-      esc(t.label.replace(/^👑 /, "")) + '</button></div>';
+      esc(t.label.replace(/^👑 /, "")) + '</button>' +
+      '<p class="small dim mt2"><a href="/geometry/?topic=' + t.id + '&fresh=1">math.srivatsan.me/geometry/?topic=' + t.id + '&amp;fresh=1</a></p></div>';
   }).join("");
   return '<section class="card card-tight mt6" aria-label="Topic explorer">' +
     '<h2 style="font-size:1.25rem;font-weight:900">🗺 Topic explorer — pick your quest</h2>' +
     '<p class="dim mt2" style="line-height:1.6">Everything below is unlocked and playable now. ' +
     'Boss Run is the default session: hard mixed questions at your level, no warm-up laps. ' +
-    'Topic quests are 9 hard questions focused on one skill. Starting a quest begins a fresh run; your XP and levels carry over.</p>' +
+    'Topic quests are 9 hard questions focused on one skill. Starting a quest begins a fresh run; your XP and levels carry over. Difficulty ramps live if you are cruising: Boss+ then Boss++.</p>' +
     '<div class="grid cols-2 mt4" style="gap:1rem">' + cards + '</div>' +
     '<p class="small dim mt4" style="line-height:1.8"><strong>AoPS map:</strong> Ch 1 Foundations ✓ · Ch 2 Angles ✓ · Ch 3 Congruent Triangles ✓ · Ch 4 Perimeter + Area ✓ · Ch 5 Similar Triangles ✓ · Ch 6 Right Triangles ✓ · Ch 7 Special Parts ✓ · <strong>Ch 8 Quadrilaterals — current</strong> · Ch 9 Polygons next · Ch 10 Inequalities later · Ch 11–12 Circles preview unlocked · Ch 13 Power of a Point preview inside Circles · Ch 16 Transformations + Ch 17 Analytic Geometry later.</p></section>';
 }
@@ -5033,6 +5610,10 @@ function progressHeader(s, withPause) {
     '<p class="small bold" style="color:var(--coral)">' + esc(s.progress.sectionTitle) + "</p>" +
     '<p class="small dim">Question ' + s.progress.questionNumber + " of " + s.progress.total +
     " · " + s.progress.percent + "% through</p>" +
+    (s.rampTier ? '<p class="small bold mt2" style="color:var(--coral)">⚡ ' +
+      (s.rampTier >= 2 ? "Boss++ · XP ×2" : "Boss+ · XP ×1.5") +
+      ' · difficulty ramped live</p>' : '') +
+    (s.rampNotice ? '<p class="small bold mt2" role="status">' + esc(s.rampNotice) + '</p>' : '') +
     '<p class="small bold dim mt2" aria-label="Tell-me tokens: ' + s.help.tokensRemaining +
     " of " + s.help.tokensTotal + ' left">Tell-me tokens: ' + tokensHtml(s.help) + " " +
     s.help.tokensRemaining + " of " + s.help.tokensTotal + " left</p></div>" +
@@ -5730,10 +6311,9 @@ document.addEventListener("click", function (event) {
   if (!el) return;
   var action = el.getAttribute("data-action");
   if (action === "topic-start") {
-    var cur = latestRun();
-    if (cur && (cur.status === "active" || cur.status === "paused") && cur.attempts && cur.attempts.length > 0 &&
-        !window.confirm("Start a fresh quest? Your current run will be abandoned, but XP and levels carry over.")) return;
-    storageSet(MODE_KEY, el.getAttribute("data-topic") || "boss"); ui.confirmRestart = false; act(function () { return startSession(true); });
+    var topicId = el.getAttribute("data-topic") || "boss";
+    ui.confirmRestart = false;
+    act(function () { return startFresh(topicId, "topic_button"); });
   }
   else if (action === "start") act(function () { return startSession(false); });
   else if (action === "resume") act(resumeSession);
@@ -5886,11 +6466,50 @@ render = function () {
 };
 
 initCentralLog();
-session = loadSession();
+/* v6 fresh-start semantics:
+   - /geometry/?topic=X&fresh=1  -> fresh quest X
+   - /geometry/ (plain link)     -> fresh Boss Run, every click
+   - /geometry/?resume=1         -> only way to resume in-progress run
+   After consuming a fresh link we replace the URL with ?resume=1 so an
+   accidental browser refresh resumes instead of nuking progress; clicking
+   the plain link again still starts fresh. XP/levels always carry over. */
+(function initRoute() {
+  var params;
+  try { params = new URLSearchParams(window.location.search); } catch (e) { params = new URLSearchParams(""); }
+  var topic = resolveTopicId(params.get("topic"));
+  if (params.get("resume") === "1" && !topic) {
+    session = loadSession();
+    var existing = latestRun();
+    if (!existing || existing.status === "completed" || existing.status === "abandoned") {
+      session = startFresh("boss", "resume_no_run");
+    }
+  } else if (topic) {
+    session = startFresh(topic, "topic_link");
+  } else {
+    session = startFresh("boss", "plain_link");
+  }
+  try {
+    var clean = window.location.pathname + "?resume=1" +
+      (params.has("central_test") ? "&central_test=1" : "");
+    window.history.replaceState(null, "", clean);
+  } catch (e) {}
+})();
+/* 5-minute live difficulty listener: checks every 30s; evaluateRamp
+   applies the 5-minute checkpoint + pace/accuracy thresholds and swaps
+   the remaining queue in-session. */
+window.setInterval(function () {
+  var run = latestRun();
+  if (run && run.status === "active" && evaluateRamp(run, "timer")) {
+    saveStore();
+    var active = document.activeElement;
+    var typing = active && (active.tagName === "INPUT" || active.tagName === "TEXTAREA" || active.tagName === "SELECT");
+    if (!typing && !showParent) { session = buildSession(run); render(); }
+  }
+}, 30000);
 render();
 
 </script>
 </body>
 </html>
 
-<!-- hosted-v3: value checkers + parameterized diagrams -->
+<!-- hosted-v6: live ramp, generated bank, topic deep links, fresh-start -->
