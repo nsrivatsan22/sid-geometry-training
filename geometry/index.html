@@ -258,6 +258,12 @@ function parseNumericValue(raw) {
   if (!s) return null;
   let pct = false;
   if (s.endsWith("%")) { pct = true; s = s.slice(0, -1).trim(); }
+  const sqrtForm = s.replaceAll("√", "sqrt").match(/^(-?\d*\.?\d*)\s*\*?\s*sqrt\s*\(?\s*(\d*\.?\d+)\s*\)?$/);
+  if (sqrtForm) {
+    const coef = sqrtForm[1] === "" || sqrtForm[1] === "-" ? Number(sqrtForm[1] + "1") : Number(sqrtForm[1]);
+    const v0 = coef * Math.sqrt(Number(sqrtForm[2]));
+    return pct ? v0 / 100 : v0;
+  }
   const frac = s.match(/^(-?\d*\.?\d+)\s*[\/:]\s*(-?\d*\.?\d+)$/);
   let v = null;
   if (frac) {
@@ -289,7 +295,7 @@ function validateAnswer(def, answer) {
   if (def.type === "matching") {
     const rows = def.matchingRows ?? [];
     const correctCount = rows.filter((row) => answer.selections?.[row.id] === row.correctOptionId).length;
-    if (correctCount === rows.length)
+    if (rows.length > 0 && correctCount === rows.length)
       return { correct: true, specificHint: null };
     return {
       correct: false,
@@ -438,13 +444,19 @@ var SCAFFOLD_FRAME = {
   conclusion: "Use the frame: triangles congruent by ___ → corresponding part ___ → precise conclusion sentence.",
   similarity: "Write k = big length ÷ small length first. Area ratio is k², not k. Then multiply or divide the area.",
   altitude: "Write CD² = first hypotenuse piece × second hypotenuse piece. Substitute, then take the square root.",
-  quad: "Name the figure first, then list what it forces: opposite sides/angles, diagonals, consecutive angles supplementary."
+  quad: "Name the figure first, then list what it forces: opposite sides/angles, diagonals, consecutive angles supplementary.",
+  circles: "Name the center, radius, chord, tangent, and intercepted arc before computing. Radius to a tangent is perpendicular.",
+  foundations: "Separate given, definition, and goal. A counterexample kills a universal claim; examples never prove one.",
+  angles: "Mark parallel lines and transversals, then label equal vs supplementary pairs before algebra.",
+  area: "Split composite shapes, track perimeter edges separately from area pieces, and check units squared for area.",
+  right: "Identify hypotenuse first, write a² + b² = c² or the special-triangle ratio, then substitute.",
+  special: "Name the center: centroid medians 2:1, incenter angle bisectors, circumcenter perpendicular bisectors, orthocenter altitudes."
 };
 function hintLadder(def) {
   return [
     def.hints[0],
     def.hints[1],
-    `${SCAFFOLD_FRAME[def.skill]} Key move: ${def.hints[1]} Write only the next line on paper, then answer.`
+    `${SCAFFOLD_FRAME[def.skill] || "Sketch, label givens, and write the next justified line."} Key move: ${def.hints[1]} Write only the next line on paper, then answer.`
   ];
 }
 var HINT_LEVEL_LABELS = ["Nudge", "Stronger hint", "Scaffold"];
@@ -3187,7 +3199,7 @@ window.__core = module.exports;
 </script>
 <script>
 "use strict";
-/* Sid's Geometry Training — standalone hosted build (hosted-v4).
+/* Sid's Geometry Training — standalone hosted build (hosted-v5).
    Faithful client-side port of the Muse space: same curriculum, friction
    rules, skill map, summary, and parent dashboard. State lives in
    localStorage on Sid's device; every telemetry event also posts
@@ -3201,12 +3213,19 @@ function buildSequence(selectedPair, run) {
     var bank = hardBank(seed);
     var picked;
     if (mode === "boss") {
-      picked = bank.slice(0, 18);
+      // Stratified: at least one per skill, then fill from shuffled bank.
+      var seenSkill = {}, firsts = [], extras = [];
+      bank.forEach(function (i) {
+        if (!seenSkill[i.question.skill]) { seenSkill[i.question.skill] = 1; firsts.push(i); }
+        else extras.push(i);
+      });
+      picked = firsts.concat(extras).slice(0, 18);
     } else {
       var topic = TOPICS.filter(function (t) { return t.id === mode; })[0];
-      var skill = topic ? topic.skill : null;
-      var focused = bank.filter(function (i) { return i.question.skill === skill; });
-      var rest = bank.filter(function (i) { return i.question.skill !== skill; });
+      var skills = topic ? (topic.skills || [topic.skill]) : [];
+      var focused = bank.filter(function (i) { return skills.indexOf(i.question.skill) >= 0; })
+        .sort(function (x, y) { return skills.indexOf(x.question.skill) - skills.indexOf(y.question.skill); });
+      var rest = bank.filter(function (i) { return skills.indexOf(i.question.skill) < 0; });
       picked = focused.concat(rest).slice(0, 9);
     }
     var out = [];
@@ -3269,7 +3288,7 @@ function storageSet(key, value) { try { window.localStorage.setItem(key, value);
 var SUPABASE_URL = "https://dyctysmlmldjbsundqdf.supabase.co";
 var SUPABASE_PUBLISHABLE_KEY = "sb_publishable_ATp4MgvDPkS78bLmycAGIA_NeqihM66";
 var CENTRAL_ENDPOINT = SUPABASE_URL + "/rest/v1/telemetry_events";
-var APP_VERSION = "hosted-v4";
+var APP_VERSION = "hosted-v5";
 var QUEUE_KEY = "sid-geometry-central-queue-v1";
 var MAX_QUEUE = 500, BATCH_SIZE = 50;
 
@@ -4406,17 +4425,26 @@ function diagramSvg(diagram, highlight, label, data) {
 /* ---------------- Gamer profile: XP, levels, streaks ---------------- */
 var PROFILE_KEY = "sid-geometry-profile-v1";
 var SKILL_LABELS = { pair: "Pair Choice", source: "Ingredient Sourcing", conclusion: "Precise Conclusions",
-  similarity: "Similarity + Area", altitude: "Altitude", quad: "Quadrilaterals", circles: "Circles" };
+  similarity: "Similarity + Area", altitude: "Altitude", quad: "Quadrilaterals", circles: "Circles",
+  foundations: "Foundations Ch 1", angles: "Angles Ch 2", area: "Perimeter + Area Ch 4",
+  right: "Right Triangles Ch 6", special: "Special Parts Ch 7" };
 function loadProfile() {
   var prof = null;
   try { var raw = storageGet(PROFILE_KEY); prof = raw ? JSON.parse(raw) : null; } catch (e) {}
-  if (!prof || typeof prof.xp !== "number") {
+  if (!prof || typeof prof.xp !== "number" || !isFinite(prof.xp)) {
     // Seeded from demonstrated Dec 30-31, 2026 mastery so a fresh
     // device/browser does not reset Sid to Level 1 warm-ups.
     prof = { xp: 2000, sessions: 2, bestFirstTryPct: 86, bestTimeMs: null, bestTokensUnused: null,
-      skillXp: { pair: 420, source: 420, conclusion: 520, similarity: 220, altitude: 160, quad: 180, circles: 0 },
+      skillXp: { pair: 420, source: 420, conclusion: 520, similarity: 220, altitude: 160, quad: 180, circles: 0,
+        foundations: 200, angles: 260, area: 220, right: 220, special: 180 },
       unlocked: ["Boss Mode unlocked: hard mixed questions"], lastLevel: 5, feedbackCount: 0, ratings: [] };
   }
+  if (!prof.skillXp || typeof prof.skillXp !== "object") prof.skillXp = {};
+  Object.keys(SKILL_LABELS).forEach(function (k) {
+    if (typeof prof.skillXp[k] !== "number" || !isFinite(prof.skillXp[k])) prof.skillXp[k] = 0;
+  });
+  if (!Array.isArray(prof.unlocked)) prof.unlocked = [];
+  if (!Array.isArray(prof.ratings)) prof.ratings = [];
   return prof;
 }
 function saveProfile(prof) { storageSet(PROFILE_KEY, JSON.stringify(prof)); }
@@ -4473,6 +4501,7 @@ function changelogHtml() {
     '<li><strong>v2:</strong> This feedback system itself. Rate the session at the end and pitch one idea.</li>' +
     '<li><strong>v2.1:</strong> New home at math.srivatsan.me — geometry is the first module, more unlock as you level up.</li>' +
     '<li><strong>v3:</strong> Area checker fixed because you called it — reduced fractions like 3/2 now count, and diagram numbers match the question. You were right, the computer was wrong.</li>' +
+    '<li><strong>v5:</strong> Full AoPS map Ch 1–7 quests added, choice order shuffled, and an adversarial review fixed checker traps. Appa asked for the critique.</li>' +
     '<li><strong>v4:</strong> Boss Mode + topic explorer, because you and Appa said the questions were way too easy and topics/level-ups were not actually available. New runs are 18 hard multi-step questions by default, every topic below is playable, and Circles Ch 12 preview is unlocked.</li>' +
     '</ul></section>';
 }
@@ -4495,7 +4524,12 @@ function beatLastRunHtml() {
    their legacy sequence so progress is preserved on refresh. */
 var MODE_KEY = "sid-geometry-mode-v4";
 var TOPICS = [
-  { id: "boss", label: "👑 Boss Run", skill: null, req: "Geometry Level 4+", blurb: "18 hard mixed questions. The default now. ~35 min." },
+  { id: "boss", label: "👑 Boss Run", skill: null, req: "Geometry Level 4+", blurb: "18 hard mixed questions across Ch 1–8 + Circles preview. The default now. ~35 min." },
+  { id: "foundations", label: "Ch 1 · Foundations + Proof", skill: "foundations", skills: ["foundations", "source"], req: "Mastered · review boss", blurb: "Names, definitions, counterexamples, burden of proof." },
+  { id: "angles", label: "Ch 2 · Angles + Parallel Lines", skill: "angles", skills: ["angles", "conclusion"], req: "Mastered · review boss", blurb: "Transversals, exterior angles, angle chasing with algebra." },
+  { id: "area", label: "Ch 4 · Perimeter + Area", skill: "area", skills: ["area", "similarity"], req: "Mastered · review boss", blurb: "Composite shapes, same base/altitude, perimeter traps." },
+  { id: "right", label: "Ch 6 · Right Triangles", skill: "right", skills: ["right", "altitude"], req: "Mastered · review boss", blurb: "Pythagoras, triples, 30-60-90, 45-45-90, Heron-ready." },
+  { id: "special", label: "Ch 7 · Special Parts", skill: "special", skills: ["special", "altitude", "conclusion"], req: "Mastered · review boss", blurb: "Medians, bisectors, centroid, incenter, circumcenter, orthocenter." },
   { id: "pair", label: "Pair Choice", skill: "pair", req: "Unlocked", blurb: "Work backwards from the goal, harder figures." },
   { id: "source", label: "Ingredient Sourcing", skill: "source", req: "Unlocked", blurb: "Every equality needs a source. No free ingredients." },
   { id: "conclusion", label: "Precise Conclusions", skill: "conclusion", req: "Unlocked", blurb: "CPCTC chains, say exactly what follows." },
@@ -4510,15 +4544,15 @@ function hq(o) {
   o.diagram = o.diagram || "none";
   o.diagramLabel = o.diagramLabel || o.prompt;
   o.difficulty = o.difficulty || 5;
-  o.variantId = o.id + "-v4";
+  o.variantId = o.id + "-v5";
   o.retest = o.retest || {
     id: o.id + "-retest", skill: o.skill, eyebrow: "Repair check",
     prompt: o.retestPrompt || o.prompt, diagram: "none", diagramLabel: o.prompt,
-    type: o.type, options: o.options, correctOptionIds: o.correctOptionIds,
+    type: o.type, options: o.options, correctOptionIds: o.correctOptionIds, matchingRows: o.matchingRows,
     numericAnswer: o.numericAnswer, fillBlanks: o.fillBlanks, ratioPairs: o.ratioPairs,
     keywordGroups: o.keywordGroups, placeholder: o.placeholder, starter: o.starter,
     hints: o.hints, explanation: o.explanation, success: "Earned back.",
-    variantId: o.id + "-retest-v4", difficulty: o.difficulty
+    variantId: o.id + "-retest-v5", difficulty: o.difficulty
   };
   return { kind: "question", question: o };
 }
@@ -4537,10 +4571,10 @@ function hardBank(seed) {
       setup: "Sketch it. The goal angles live in different triangles; find the diagonal that puts them there.",
       instruction: "Three decisions in one: pair, postulate, shared side.", type: "choice",
       options: [hopt("a", "△ABC and △CDA by SSS, shared side AC"), hopt("b", "△ABC and △CDA by SAS, shared side AC"),
-        hopt("c", "△ABD and △CDB by SSS, shared side BD"), hopt("d", "△ABC and △ADC by ASA, shared side AC")],
+        hopt("c", "△ABD and △CDB by SAS, shared side BD"), hopt("d", "△ABC and △ADC by ASA, shared side AC")],
       correctOptionIds: ["a"],
       hints: ["∠B is in △ABC. ∠D is in △CDA. What side do those triangles share?", "Both pairs of opposite sides are given equal, plus AC = CA. Count the side equalities."],
-      explanation: "△ABC ≅ △CDA by SSS (AB=CD, BC=DA, AC shared), so ∠B = ∠D by CPCTC. △ABD/△CDB also works by SSS, but option c pairs the wrong goal angles first; the clean goal-first pair is ABC/CDA.",
+      explanation: "△ABC ≅ △CDA by SSS (AB=CD, BC=DA, AC shared), so ∠B = ∠D by CPCTC. SAS is not available: no included angle is given.",
       success: "Goal-first, SSS, shared side named. Boss level." }),
     hq({ id: "boss-pair-median", skill: "pair", eyebrow: "Boss · Pair Choice",
       prompt: "In △ABC, M is the midpoint of BC and AM is drawn. You know AB = AC. Goal: prove AM bisects ∠A. What is the full proof skeleton?",
@@ -4558,11 +4592,11 @@ function hardBank(seed) {
       setup: "Two proofs chained. Step one's CPCTC output becomes step two's ingredient.",
       instruction: "Choose step two's pair and postulate.", type: "choice",
       options: [hopt("a", "△CBE and △ADF by SAS, using BC = AD from step one"),
-        hopt("b", "△AEC and △CFA by SSS, using AE = CF"),
+        hopt("b", "△AEC and △CFA by SSS, using AE = CF and CE = AF"),
         hopt("c", "△ABC and △CDA again by ASA"),
         hopt("d", "△EDF and △EFB by SAS")],
       correctOptionIds: ["a"],
-      hints: ["CE lives in △CBE and △AEC. AF lives in △ADF and △AFC. Which pairing uses facts you already own?", "EB = AB − AE and FD = CD − CF, and AB = CD, so EB = FD. Angles B and D are equal from step one."],
+      hints: ["CE lives in △CBE and △AEC. AF lives in △ADF and △AFC. Which pairing uses facts you already own without assuming CE = AF?", "EB = AB − AE and FD = CD − CF, and AB = CD, so EB = FD. Angles B and D are equal from step one."],
       explanation: "△CBE ≅ △ADF by SAS: BC=AD (step one CPCTC), ∠B=∠D, EB=FD by subtraction. Then CE=AF by CPCTC.",
       success: "Chained proofs. That is the real game." }),
     hq({ id: "boss-source-match", skill: "source", eyebrow: "Boss · Sourcing",
@@ -4605,7 +4639,7 @@ function hardBank(seed) {
       setup: "Correspondence order is the whole game. Sketch the mapping.", instruction: "Write it in your own words, all three values with reasons.", type: "text",
       placeholder: "∠F = ... because ...; EF = ...; ∠D = ...", starter: "∠F = ",
       keywordGroups: [
-        { terms: ["75"], missingHint: "∠F: angles sum to 180, and ∠C corresponds to ∠F. ∠C = 180 − 40 − 65." },
+        { terms: ["angle f equals 75", "f equals 75", "angle f is 75"], missingHint: "∠F: angles sum to 180, and ∠C corresponds to ∠F. ∠C = 180 − 40 − 65." },
         { terms: ["ef = 9", "ef equals 9", "ef is 9", "ef=9"], missingHint: "EF corresponds to BC." },
         { terms: ["∠d = 40", "angle d = 40", "d = 40", "∠d equals 40"], missingHint: "∠D corresponds to ∠A." }
       ],
@@ -4668,7 +4702,7 @@ function hardBank(seed) {
     hq({ id: "boss-alt-variant", skill: "altitude", eyebrow: "Boss · Altitude",
       prompt: "Right triangle ABC, right angle at C, altitude CD to hypotenuse AB. AD = " + alt[0] + " and DB = " + alt[1] + ". Find CD and AC.",
       setup: "CD is the geometric mean of the pieces. AC is the geometric mean of AD and the whole hypotenuse.",
-      instruction: "Fill both lengths.", type: "fill",
+      instruction: "Fill both lengths. Exact form like 6sqrt3 or sqrt(90) counts.", type: "fill",
       fillBlanks: [
         { id: "cd", label: "CD", inputMode: "numeric", correct: [String(altCd)] },
         { id: "ac", label: "AC", inputMode: "numeric", correct: [String(Math.sqrt(alt[0] * (alt[0] + alt[1])))] }
@@ -4767,6 +4801,188 @@ function hardBank(seed) {
       explanation: "Radius = √(64+36) = 10; diameter 20 < 22, so no.",
       success: "Chord, radius, and a sanity check. Complete." })
   ];
+
+  // ---- v5 syllabus expansion: AoPS Ch 1,2,4,6,7 (Ch3/5 covered above) ----
+  var ang = pick([[3,10,5,-30],[4,5,6,-25],[2,15,5,-30],[5,0,7,-40]]); // (a x+b)=(c x+d) corresponding
+  var angX = (ang[3]-ang[1])/(ang[0]-ang[2]); var angVal = ang[0]*angX+ang[1];
+  var seg = pick([[14,22],[18,30],[12,26],[20,34]]); // AB, AC with B between, M midpoint AC
+  var comp = pick([[12,9,5,4],[14,10,6,4],[10,8,4,3],[16,11,7,5]]); // outer W,H notch w,h
+  var trip = pick([[9,12,15],[12,16,20],[15,20,25],[6,8,10]]);
+  var cent = pick([18,24,15,21]);
+  bank.push(
+    hq({ id: "boss-found-counter", skill: "foundations", eyebrow: "Boss · Ch 1 Foundations",
+      prompt: "Claim: 'In every quadrilateral, the diagonals bisect each other.' What kills the claim, and what would a proof require instead?",
+      setup: "Burden of proof: one counterexample defeats 'every'.", instruction: "Choose the valid refutation.", type: "choice",
+      options: [hopt("a", "A kite or non-parallelogram trapezoid whose diagonals do not bisect each other; examples cannot prove the universal claim"),
+        hopt("b", "Ten parallelograms where it works, so it is proved"),
+        hopt("c", "A square, because its diagonals are equal"),
+        hopt("d", "Nothing; diagonal bisection is a definition of quadrilateral")],
+      correctOptionIds: ["a"],
+      hints: ["'Every' claims fall to a single counterexample.", "Which quadrilaterals lack the parallelogram diagonal property?"],
+      explanation: "One quadrilateral whose diagonals do not bisect each other refutes the universal claim. Confirming examples never prove 'every'.",
+      success: "Counterexample discipline. That is Ch 1 earning its keep." }),
+    hq({ id: "boss-found-segment", skill: "foundations", eyebrow: "Boss · Ch 1 Foundations",
+      prompt: "Points A, B, C are collinear in that order. AB = " + seg[0] + ", AC = " + seg[1] + ", and M is the midpoint of AC. Find BC and BM.",
+      setup: "Segment addition first, midpoint second. Draw the number line.", instruction: "Fill both lengths.", type: "fill",
+      fillBlanks: [
+        { id: "bc", label: "BC", inputMode: "numeric", correct: [String(seg[1]-seg[0])] },
+        { id: "bm", label: "BM", inputMode: "numeric", correct: [String(Math.abs(seg[1]/2-seg[0]))] }
+      ],
+      hints: ["BC = AC − AB. M sits at half of AC from A.", "Compare AB with AM = " + (seg[1]/2) + "; BM is the gap between B and M."],
+      explanation: "BC = " + (seg[1]-seg[0]) + "; AM = " + (seg[1]/2) + ", so BM = |AM − AB| = " + Math.abs(seg[1]/2-seg[0]) + ".",
+      success: "Definitions doing arithmetic. Clean." }),
+    hq({ id: "boss-found-perpbis", skill: "foundations", eyebrow: "Boss · Ch 1 Foundations",
+      prompt: "P is equidistant from A and B. Q is also equidistant from A and B. What is line PQ, and what is the converse trap?",
+      setup: "Perpendicular bisector theorem and its converse are different directions.", instruction: "Choose the exact statement.", type: "choice",
+      options: [hopt("a", "PQ is the perpendicular bisector of AB; any point on it is equidistant from A and B, and every equidistant point lies on it"),
+        hopt("b", "PQ is parallel to AB; equidistant points form a parallel line"),
+        hopt("c", "P and Q must be midpoints of AB"),
+        hopt("d", "PQ bisects angle A only if P is the circumcenter")],
+      correctOptionIds: ["a"],
+      hints: ["Two points equidistant from A and B determine one special line.", "Theorem: on perp bisector ⇒ equidistant. Converse: equidistant ⇒ on perp bisector. Both are true here."],
+      explanation: "The set of points equidistant from A and B is exactly the perpendicular bisector of AB; P and Q both lie on it, so PQ is that line.",
+      success: "Iff thinking, before Ch 8 names it." }),
+    hq({ id: "boss-ang-parallel", skill: "angles", eyebrow: "Boss · Ch 2 Angles",
+      prompt: "Two parallel lines are cut by a transversal. Corresponding angles measure (" + ang[0] + "x + " + ang[1] + ")° and (" + ang[2] + "x " + (ang[3] < 0 ? "− " + (-ang[3]) : "+ " + ang[3]) + ")°. Find x, the angle measure, and its supplementary angle.",
+      setup: "Corresponding angles on parallel lines are equal, not supplementary.", instruction: "Fill all three.", type: "fill",
+      fillBlanks: [
+        { id: "x", label: "x", inputMode: "numeric", correct: [String(angX)] },
+        { id: "ang", label: "Angle (degrees)", inputMode: "numeric", correct: [String(angVal)] },
+        { id: "supp", label: "Supplementary angle (degrees)", inputMode: "numeric", correct: [String(180-angVal)] }
+      ],
+      hints: ["Set the corresponding expressions equal and solve.", "Then substitute back; supplementary pairs sum to 180."],
+      explanation: "x = " + angX + ", angle = " + angVal + "°, supplement = " + (180-angVal) + "°.",
+      success: "Angle chase plus algebra, no guessing." }),
+    hq({ id: "boss-ang-bisector", skill: "angles", eyebrow: "Boss · Ch 2 Angles",
+      prompt: "In △ABC, ∠A = 44° and the exterior angle at C is 118°. The bisector of ∠B meets AC at D. Find ∠B, ∠ABD, and ∠ADB.",
+      setup: "Exterior angle first, then bisect, then triangle angle sum in △ABD.", instruction: "Fill all three angles.", type: "fill",
+      fillBlanks: [
+        { id: "b", label: "∠B (degrees)", inputMode: "numeric", correct: ["74"] },
+        { id: "abd", label: "∠ABD (degrees)", inputMode: "numeric", correct: ["37"] },
+        { id: "adb", label: "∠ADB (degrees)", inputMode: "numeric", correct: ["99"] }
+      ],
+      hints: ["Exterior at C equals ∠A + ∠B.", "Halve ∠B, then use 180 in triangle ABD."],
+      explanation: "∠B = 118 − 44 = 74°; ∠ABD = 37°; ∠ADB = 180 − 44 − 37 = 99°.",
+      success: "Three-step angle chase. Boss pace." }),
+    hq({ id: "boss-ang-converse", skill: "angles", eyebrow: "Boss · Ch 2 Angles",
+      prompt: "Lines l and m are cut by a transversal. Same-side interior angles measure 68° and 112°. A second pair of corresponding angles measures 68° and 70°. Are l and m parallel? Which pair decides?",
+      setup: "One pair can prove parallel; inconsistent data means recheck the figure labels.", instruction: "Choose the valid conclusion.", type: "choice",
+      options: [hopt("a", "Same-side interiors sum to 180°, so l ∥ m; then corresponding angles must be equal, so the 68°/70° pair is mislabeled or mismeasured"),
+        hopt("b", "Not parallel, because corresponding angles differ; same-side sums never prove anything"),
+        hopt("c", "Parallel, because 68 + 70 is close to 180"),
+        hopt("d", "Cannot tell; angle pairs never prove lines parallel")],
+      correctOptionIds: ["a"],
+      hints: ["68 + 112 = 180. What theorem converse uses that?", "If lines are parallel, corresponding angles are forced equal. Contradiction points at the data."],
+      explanation: "Supplementary same-side interiors prove l ∥ m by the converse; the unequal corresponding pair cannot both be correct as labeled.",
+      success: "Converse used correctly, data questioned. Scientist move." }),
+    hq({ id: "boss-area-composite", skill: "area", eyebrow: "Boss · Ch 4 Perimeter + Area",
+      prompt: "An L-shape is a " + comp[0] + " by " + comp[1] + " rectangle with a " + comp[2] + " by " + comp[3] + " rectangular notch removed from one corner. Find its area and perimeter.",
+      setup: "Area subtracts. Perimeter does not simply subtract: notch edges replace outer edges.", instruction: "Fill both.", type: "fill",
+      fillBlanks: [
+        { id: "area", label: "Area", inputMode: "numeric", correct: [String(comp[0]*comp[1]-comp[2]*comp[3])] },
+        { id: "perim", label: "Perimeter", inputMode: "numeric", correct: [String(2*(comp[0]+comp[1]))] }
+      ],
+      hints: ["Area = big rectangle minus notch.", "Trace the boundary: the two notch edges exactly replace the two removed outer pieces, so perimeter equals the original rectangle's."],
+      explanation: "Area = " + (comp[0]*comp[1]) + " − " + (comp[2]*comp[3]) + " = " + (comp[0]*comp[1]-comp[2]*comp[3]) + "; perimeter stays " + (2*(comp[0]+comp[1])) + ".",
+      success: "Perimeter trap avoided. That one catches adults." }),
+    hq({ id: "boss-area-median", skill: "area", eyebrow: "Boss · Ch 4 Perimeter + Area",
+      prompt: "Median AM of △ABC splits it into △ABM area 27 and △ACM. Point D on AM with AD:DM = 2:1. Find area of △ACM, area of △BDC, and area of △ABC.",
+      setup: "Same altitude, bases compared. Median halves area; D splits each half by ratio.", instruction: "Fill all three areas.", type: "fill",
+      fillBlanks: [
+        { id: "acm", label: "Area △ACM", inputMode: "numeric", correct: ["27"] },
+        { id: "bdc", label: "Area △BDC", inputMode: "numeric", correct: ["18"] },
+        { id: "abc", label: "Area △ABC", inputMode: "numeric", correct: ["54"] }
+      ],
+      hints: ["Median: equal bases BM = CM, same altitude from A.", "△BDC shares base BC; its altitude is DM/AM = 1/3 of the whole altitude."],
+      explanation: "△ACM = 27, △ABC = 54; △BDC has 1/3 the altitude on same base BC, so area 18.",
+      success: "Same-base/same-altitude, chained. Ch 4 core." }),
+    hq({ id: "boss-area-perim", skill: "area", eyebrow: "Boss · Ch 4 Perimeter + Area",
+      prompt: "Isosceles triangle has equal sides 13, 13 and base 10. Find its perimeter, altitude to the base, and area.",
+      setup: "Altitude bisects the base: a 5-12-13 triangle hides inside.", instruction: "Fill all three.", type: "fill",
+      fillBlanks: [
+        { id: "perim", label: "Perimeter", inputMode: "numeric", correct: ["36"] },
+        { id: "alt", label: "Altitude", inputMode: "numeric", correct: ["12"] },
+        { id: "area", label: "Area", inputMode: "numeric", correct: ["60"] }
+      ],
+      hints: ["Half-base is 5; hypotenuse of the half-triangle is 13.", "Area = half base times altitude."],
+      explanation: "Perimeter 36; altitude √(13²−5²)=12; area ½·10·12=60.",
+      success: "Perimeter, Pythagoras, area in one chain." }),
+    hq({ id: "boss-right-triple", skill: "right", eyebrow: "Boss · Ch 6 Right Triangles",
+      prompt: "Right triangle legs are " + trip[0] + " and " + trip[1] + ". Find hypotenuse, perimeter, area, and altitude to the hypotenuse.",
+      setup: "Triple first, then area two ways: legs product vs hypotenuse times altitude.", instruction: "Fill all four. Fraction for altitude counts.", type: "fill",
+      fillBlanks: [
+        { id: "hyp", label: "Hypotenuse", inputMode: "numeric", correct: [String(trip[2])] },
+        { id: "perim", label: "Perimeter", inputMode: "numeric", correct: [String(trip[0]+trip[1]+trip[2])] },
+        { id: "area", label: "Area", inputMode: "numeric", correct: [String(trip[0]*trip[1]/2)] },
+        { id: "alt", label: "Altitude to hypotenuse", inputMode: "numeric", correct: [String(trip[0]*trip[1]/trip[2])] }
+      ],
+      hints: ["Recognize the scaled 3-4-5 triple.", "Altitude h satisfies ½·hyp·h = area."],
+      explanation: "Hypotenuse " + trip[2] + ", perimeter " + (trip[0]+trip[1]+trip[2]) + ", area " + (trip[0]*trip[1]/2) + ", altitude " + trip[0] + "·" + trip[1] + "/" + trip[2] + ".",
+      success: "Area two ways. That is a proof habit, not a formula." }),
+    hq({ id: "boss-right-special", skill: "right", eyebrow: "Boss · Ch 6 Right Triangles",
+      prompt: "A 30-60-90 triangle has hypotenuse 14. A separate 45-45-90 triangle has hypotenuse 14. Find the short leg of the first, its long leg (exact form), and each leg of the second (exact form).",
+      setup: "Exact forms like 7sqrt3 and 7sqrt2 count. No decimal rounding.", instruction: "Fill all three.", type: "fill",
+      fillBlanks: [
+        { id: "short", label: "30-60-90 short leg", inputMode: "numeric", correct: ["7"] },
+        { id: "long", label: "30-60-90 long leg", inputMode: "numeric", correct: ["12.12435565"] },
+        { id: "iso", label: "45-45-90 leg", inputMode: "numeric", correct: ["9.89949494"] }
+      ],
+      hints: ["30-60-90 ratios 1 : √3 : 2. Hypotenuse is the 2.", "45-45-90 ratios 1 : 1 : √2, so leg = 14/√2 = 7√2."],
+      explanation: "Short leg 7, long leg 7√3; isosceles right leg 14/√2 = 7√2.",
+      success: "Special triangles exact, not approximated." }),
+    hq({ id: "boss-right-box", skill: "right", eyebrow: "Boss · Ch 6 Right Triangles",
+      prompt: "A rectangular box is 3 by 4 by 12. Find a 3-by-4 face diagonal, the space diagonal, and the surface area.",
+      setup: "Pythagoras twice: face diagonal becomes a leg for the space diagonal.", instruction: "Fill all three.", type: "fill",
+      fillBlanks: [
+        { id: "face", label: "Face diagonal", inputMode: "numeric", correct: ["5"] },
+        { id: "space", label: "Space diagonal", inputMode: "numeric", correct: ["13"] },
+        { id: "surf", label: "Surface area", inputMode: "numeric", correct: ["192"] }
+      ],
+      hints: ["3-4-5 on the face, then 5-12-13 through the box.", "Surface area = 2(3·4 + 4·12 + 3·12)."],
+      explanation: "Face diagonal 5; space diagonal √(5²+12²)=13; surface area 2(12+48+36)=192.",
+      success: "Pythagoras in 3D. Preview of Ch 14, earned early." }),
+    hq({ id: "boss-special-centroid", skill: "special", eyebrow: "Boss · Ch 7 Special Parts",
+      prompt: "Median AM of △ABC has length " + cent + " and centroid G lies on it. Find AG and GM. Then median BN = 12: find BG.",
+      setup: "Centroid splits each median 2:1, vertex side longer.", instruction: "Fill all three.", type: "fill",
+      fillBlanks: [
+        { id: "ag", label: "AG", inputMode: "numeric", correct: [String(cent*2/3)] },
+        { id: "gm", label: "GM", inputMode: "numeric", correct: [String(cent/3)] },
+        { id: "bg", label: "BG", inputMode: "numeric", correct: ["8"] }
+      ],
+      hints: ["AG:GM = 2:1 and AG + GM = " + cent + ".", "Same 2:1 split on BN = 12."],
+      explanation: "AG = " + (cent*2/3) + ", GM = " + (cent/3) + "; BG = 8.",
+      success: "Centroid ratio, applied twice." }),
+    hq({ id: "boss-special-centers", skill: "special", eyebrow: "Boss · Ch 7 Special Parts",
+      prompt: "In △ABC, ∠A = 52° and ∠B = 64°. I is the incenter, O is the circumcenter. Find ∠C, ∠BIC, and central angle ∠BOC (minor).",
+      setup: "Incenter: bisectors. Circumcenter: central angle doubles inscribed angle A.", instruction: "Fill all three angles.", type: "fill",
+      fillBlanks: [
+        { id: "c", label: "∠C (degrees)", inputMode: "numeric", correct: ["64"] },
+        { id: "bic", label: "∠BIC (degrees)", inputMode: "numeric", correct: ["116"] },
+        { id: "boc", label: "∠BOC (degrees)", inputMode: "numeric", correct: ["104"] }
+      ],
+      hints: ["∠C from 180. ∠BIC uses half of B plus half of C in triangle BIC.", "∠BOC = 2∠A."],
+      explanation: "∠C=64°; ∠BIC=180−32−32=116°; ∠BOC=2·52=104°.",
+      success: "Two centers, two different theorems, not mixed up." }),
+    hq({ id: "boss-special-which", skill: "special", eyebrow: "Boss · Ch 7 Special Parts",
+      prompt: "Point P inside △ABC is equidistant from all three sides. Point Q is equidistant from all three vertices. Altitudes meet at H. Name P, Q, H in order.",
+      setup: "Sides vs vertices is the whole distinction.", instruction: "Choose the exact triple.", type: "choice",
+      options: [hopt("a", "P incenter, Q circumcenter, H orthocenter"),
+        hopt("b", "P circumcenter, Q incenter, H centroid"),
+        hopt("c", "P centroid, Q orthocenter, H incenter"),
+        hopt("d", "P incenter, Q centroid, H circumcenter")],
+      correctOptionIds: ["a"],
+      hints: ["Angle bisectors give equal distance to sides; perpendicular bisectors give equal distance to vertices.", "Altitudes meeting is the orthocenter by definition."],
+      explanation: "Incenter = angle bisectors, equidistant from sides. Circumcenter = perpendicular bisectors, equidistant from vertices. Orthocenter = altitudes.",
+      success: "Centers sorted. Ch 7 map complete." })
+  );
+  // Shuffle choice/matching option order (seeded) so position is not a tell.
+  bank.forEach(function (item) {
+    var q = item.question;
+    function shuf(a) { if (!a) return a; a = a.slice(); for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(rnd() * (i + 1)); var t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
+    if (q.options) q.options = shuf(q.options);
+    if (q.matchingRows) q.matchingRows = shuf(q.matchingRows).map(function (r) { return Object.assign({}, r, { options: shuf(r.options) }); });
+    if (q.retest) { q.retest.options = q.options; q.retest.matchingRows = q.matchingRows; }
+  });
   // Seeded shuffle so Boss Run order is fresh each run.
   for (var i = bank.length - 1; i > 0; i--) {
     var j = Math.floor(rnd() * (i + 1)); var tmp = bank[i]; bank[i] = bank[j]; bank[j] = tmp;
@@ -4791,7 +5007,8 @@ function topicExplorerHtml() {
     '<p class="dim mt2" style="line-height:1.6">Everything below is unlocked and playable now. ' +
     'Boss Run is the default session: hard mixed questions at your level, no warm-up laps. ' +
     'Topic quests are 9 hard questions focused on one skill. Starting a quest begins a fresh run; your XP and levels carry over.</p>' +
-    '<div class="grid cols-2 mt4" style="gap:1rem">' + cards + '</div></section>';
+    '<div class="grid cols-2 mt4" style="gap:1rem">' + cards + '</div>' +
+    '<p class="small dim mt4" style="line-height:1.8"><strong>AoPS map:</strong> Ch 1 Foundations ✓ · Ch 2 Angles ✓ · Ch 3 Congruent Triangles ✓ · Ch 4 Perimeter + Area ✓ · Ch 5 Similar Triangles ✓ · Ch 6 Right Triangles ✓ · Ch 7 Special Parts ✓ · <strong>Ch 8 Quadrilaterals — current</strong> · Ch 9 Polygons next · Ch 10 Inequalities later · Ch 11–12 Circles preview unlocked · Ch 13 Power of a Point preview inside Circles · Ch 16 Transformations + Ch 17 Analytic Geometry later.</p></section>';
 }
 
 /* ---------------- UI ---------------- */
@@ -5512,7 +5729,12 @@ document.addEventListener("click", function (event) {
   var el = event.target.closest("[data-action]");
   if (!el) return;
   var action = el.getAttribute("data-action");
-  if (action === "topic-start") { storageSet(MODE_KEY, el.getAttribute("data-topic") || "boss"); ui.confirmRestart = false; act(function () { return startSession(true); }); }
+  if (action === "topic-start") {
+    var cur = latestRun();
+    if (cur && (cur.status === "active" || cur.status === "paused") && cur.attempts && cur.attempts.length > 0 &&
+        !window.confirm("Start a fresh quest? Your current run will be abandoned, but XP and levels carry over.")) return;
+    storageSet(MODE_KEY, el.getAttribute("data-topic") || "boss"); ui.confirmRestart = false; act(function () { return startSession(true); });
+  }
   else if (action === "start") act(function () { return startSession(false); });
   else if (action === "resume") act(resumeSession);
   else if (action === "restart") { ui.confirmRestart = false; ui.copyStatus = ""; act(function () { return startSession(true); }); }
