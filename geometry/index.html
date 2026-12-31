@@ -256,6 +256,7 @@ function parseNumericValue(raw) {
   let s = String(raw ?? "").trim().toLowerCase().replaceAll(",", "").replaceAll("−", "-")
     .replace(/°/g, "").replace(/\s*(degrees?|deg|units?|cm|mm|m)\s*$/g, "").trim();
   if (!s) return null;
+  s = s.replace(/^(hypotenuse|perimeter|area|length|side|radius|diameter|altitude|cd|ac|bc|ab|pq|ef|mn|answer)\s*[:=]\s*/, "");
   let pct = false;
   if (s.endsWith("%")) { pct = true; s = s.slice(0, -1).trim(); }
   // Mixed number, e.g. "12 1/2" (before implicit multiplication can see it).
@@ -408,8 +409,14 @@ function validateAnswer(def, answer) {
       return { correct: false, precisionIncomplete: true, specificHint: "Concept is right, precision check: distance is measured to a line/side, not to points E and F. Say: P is the same distance from side AB as from side AC. Add that and resubmit." };
     }
   }
-  if (def.id.includes("transfer-conclusion") || def.id.includes("precision-midpoint")) {
-    const equalPieces = /(bd|db) equals (dc|cd)|(dc|cd) equals (bd|db)|bd and (dc|cd).*equal|equal.*bd.*(dc|cd)/.test(norm);
+  if (def.id.includes("precision-midpoint")) {
+    if (/midpoint of( of)? (segment )?pq|bisects pq|pm equals mq.*midpoint|midpoint.*pm equals mq/.test(norm))
+      return { correct: true, specificHint: null };
+    if (/midpoint/.test(norm))
+      return { correct: false, precisionIncomplete: true, specificHint: "Concept is right, precision check: midpoint of what? Name segment PQ." };
+  }
+  if (def.id.includes("transfer-conclusion")) {
+    const equalPieces = /(side )?(bd|db) equals (side )?(dc|cd)|(side )?(dc|cd) equals (side )?(bd|db)|bd and (dc|cd).*equal|equal.*bd.*(dc|cd)/.test(norm);
     if (equalPieces && /midpoint of bc|midpoint of the base|bisects bc/.test(norm)) return { correct: true, specificHint: null };
     if (equalPieces && /midpoint/.test(norm) && !/of bc|of the base/.test(norm)) {
       return { correct: false, precisionIncomplete: true, specificHint: "Concept is right, precision check: midpoint of what? Add 'of BC' and resubmit." };
@@ -4650,6 +4657,18 @@ function loadProfile() {
   });
   if (!Array.isArray(prof.unlocked)) prof.unlocked = [];
   if (!Array.isArray(prof.ratings)) prof.ratings = [];
+  // v7 one-time credit: the gen-right-isosceles checker ate a correct
+  // first-try answer on Dec 31, 2026 (50 XP) plus a 50 XP bug bounty for
+  // flagging it twice. Applied once per profile, versioned by id.
+  if (!Array.isArray(prof.creditsApplied)) prof.creditsApplied = [];
+  if (prof.creditsApplied.indexOf("v7-checker-credit-2026-12-31") < 0) {
+    prof.creditsApplied.push("v7-checker-credit-2026-12-31");
+    prof.xp += 100;
+    prof.skillXp.right = (prof.skillXp.right || 0) + 100;
+    if (prof.unlocked.indexOf("Bug bounty: +100 XP for catching the checker (v7)") < 0)
+      prof.unlocked.push("Bug bounty: +100 XP for catching the checker (v7)");
+    try { storageSet(PROFILE_KEY, JSON.stringify(prof)); } catch (e) {}
+  }
   return prof;
 }
 function saveProfile(prof) { storageSet(PROFILE_KEY, JSON.stringify(prof)); }
@@ -4707,7 +4726,7 @@ function changelogHtml() {
     '<li><strong>v2.1:</strong> New home at math.srivatsan.me — geometry is the first module, more unlock as you level up.</li>' +
     '<li><strong>v3:</strong> Area checker fixed because you called it — reduced fractions like 3/2 now count, and diagram numbers match the question. You were right, the computer was wrong.</li>' +
     '<li><strong>v5:</strong> Full AoPS map Ch 1–7 quests added, choice order shuffled, and an adversarial review fixed checker traps. Appa asked for the critique.</li>' +
-    '<li><strong>v7:</strong> Exact-expression checker fixed because you flagged it twice — 10+5√2, 10+√50, 25/2, and decimals now all count by value in every blank. You were right again, Sid; the computer was wrong.</li>' +
+    '<li><strong>v7:</strong> Exact-expression checker fixed because you flagged it twice — 10+5√2, 10+√50, 25/2, and decimals now all count by value in every blank. You were right again, Sid; the computer was wrong. Sorry — that question ate your answer, so +100 XP bug bounty credited to your profile, and a pre-deploy equivalence gate now replays your exact answers before any release.</li>' +
     '<li><strong>v6:</strong> Live difficulty ramp + topic links + fresh-start links, because Appa said raise the bar during the run, not after telemetry. Fast first-try work swaps the remaining queue to Boss+/Boss++ with bonus questions and XP multipliers; every topic has its own fresh link; plain /geometry/ always starts a new run, resume is explicit.</li>' +
     '<li><strong>v4:</strong> Boss Mode + topic explorer, because you and Appa said the questions were way too easy and topics/level-ups were not actually available. New runs are 18 hard multi-step questions by default, every topic below is playable, and Circles Ch 12 preview is unlocked.</li>' +
     '</ul></section>';
