@@ -155,18 +155,18 @@ textarea,select{width:100%;border:1px solid var(--border);border-radius:12px;pad
 </section>
 
 <div class="hub-grid">
-<a class="card module" href="/geometry/" aria-label="Geometry Training module, starts a fresh Boss Run">
+<a class="card module" href="/geometry/" aria-label="Geometry Training module">
 <p class="eyebrow eyebrow-teal">Current focus · AoPS Intro Geometry</p>
 <h2 class="mt2" style="font-size:1.6rem;font-weight:900">📐 Geometry Training</h2>
-<p class="dim mt3" style="line-height:1.6">👑 <strong>Boss Mode (v7) with live difficulty ramp:</strong> 18 hard questions across AoPS Ch 1–8 plus Circles preview. Cruise fast and first-try and the remaining queue swaps live to Boss+ then Boss++ — proof-writing, bonus questions, XP multipliers. <strong>This link always starts a fresh run.</strong> Use Resume below to continue an in-progress run.</p>
-<p class="mt4"><span class="btn">▶ Start fresh Boss Run</span></p>
+<p class="dim mt3" style="line-height:1.6">👑 <strong>Boss Mode (v7.2) with live difficulty ramp:</strong> 18 hard questions across AoPS Ch 1–8 plus Circles preview. Cruise fast and first-try and the remaining queue swaps live to Boss+ then Boss++ — proof-writing, bonus questions, XP multipliers. <strong>Your place is safe:</strong> if a run is in progress, this link asks Resume vs Start fresh instead of resetting you (v7.2, Sid caught the tab-reset bug).</p>
+<p class="mt4"><span class="btn">▶ Play Geometry Training</span></p>
 <p class="small dim mt3" id="resume-slot"></p>
 </a>
 
 <section class="card" aria-label="Topic explorer">
-<p class="eyebrow">🗺 Topic links · each starts fresh</p>
+<p class="eyebrow">🗺 Topic links</p>
 <h2 class="mt2" style="font-size:1.6rem;font-weight:900">Pick your quest</h2>
-<p class="dim mt3" style="line-height:1.6">Every link below starts a <strong>brand-new 9-question quest</strong> in that topic (Boss Run is 18). Completed quizzes are flushed — clicking again always deals a fresh quiz. XP and levels carry over. Difficulty ramps live inside the run if you're cruising.</p>
+<p class="dim mt3" style="line-height:1.6">Every link below deals a <strong>9-question quest</strong> in that topic (Boss Run is 18). If a run is in progress, you will be asked <strong>Resume vs Start fresh</strong> first — progress is never silently discarded. Completed quizzes are flushed. XP and levels carry over. Difficulty ramps live inside the run if you're cruising.</p>
 <ul class="dim mt3" style="line-height:1.9;padding-left:1.2rem">
 <li><a href="/geometry/?topic=boss&fresh=1"><strong>👑 Boss Run</strong></a> — 18 hard mixed, live ramp · <span class="small">/geometry/?topic=boss&amp;fresh=1</span></li>
 <li><a href="/geometry/?topic=triangles&fresh=1"><strong>Triangles · Congruent Ch 3</strong></a> — Pair, sourcing, conclusions · <span class="small">/geometry/?topic=triangles&amp;fresh=1</span></li>
@@ -183,7 +183,7 @@ textarea,select{width:100%;border:1px solid var(--border);border-radius:12px;pad
 <li><a href="/geometry/?topic=source&fresh=1"><strong>Ingredient Sourcing</strong></a> — Every equality sourced · <span class="small">/geometry/?topic=source&amp;fresh=1</span></li>
 <li><a href="/geometry/?topic=conclusion&fresh=1"><strong>Precise Conclusions</strong></a> — CPCTC chains · <span class="small">/geometry/?topic=conclusion&amp;fresh=1</span></li>
 </ul>
-<p class="small dim mt3"><strong>AoPS map:</strong> Ch 1–7 mastered review · Ch 8 current · Ch 9 Polygons next · Ch 10 Inequalities later · Ch 11–13 Circles/Power preview · Ch 16–17 later. v7 shipped: exact-expression checker gate replaying Sid's own answers before every release. v7.1: XP progress bar fixed because Sid caught it showing blank at Level 7 — it now shows exact XP into the level and never rounds real progress to invisible.</p>
+<p class="small dim mt3"><strong>AoPS map:</strong> Ch 1–7 mastered review · Ch 8 current · Ch 9 Polygons next · Ch 10 Inequalities later · Ch 11–13 Circles/Power preview · Ch 16–17 later. v7 shipped: exact-expression checker gate replaying Sid's own answers before every release. v7.1: XP progress bar fixed because Sid caught it showing blank at Level 7. v7.2: tab-reset fixed because Sid caught reopening tabs resetting him to question 1 — reload resumes your exact place, and links ask Resume vs Start fresh.</p>
 </section>
 </div>
 
@@ -255,7 +255,7 @@ textarea,select{width:100%;border:1px solid var(--border);border-radius:12px;pad
     var status=document.getElementById("fb-status");
     if(!text){status.textContent="Write something first — even one line helps.";return;}
     var test=isTest();
-    var payload={app_version:"hosted-v7",learner:"Sid",detail:"hub_feedback:"+document.getElementById("fb-cat").value,
+    var payload={app_version:"hosted-v7.2",learner:"Sid",detail:"hub_feedback:"+document.getElementById("fb-cat").value,
       feedback_text:text,client_ts:new Date().toISOString()};
     if(test)payload.test=true;
     status.textContent="Sending...";
