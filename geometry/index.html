@@ -4704,21 +4704,26 @@ function xpBarHtml() {
   var prof = loadProfile();
   var level = levelForXp(prof.xp);
   var cur = xpForLevel(level), next = xpForLevel(level + 1);
-  var pct = Math.min(100, Math.round((prof.xp - cur) / Math.max(1, next - cur) * 100));
+  var into = prof.xp - cur, span = Math.max(1, next - cur);
+  var pctExact = Math.min(100, into / span * 100);
+  var pct = into > 0 ? Math.max(2, pctExact) : 0; // min visible fill: 5/1300 XP must not render blank (Sid caught it Jan 2)
   var run = latestRun();
   var streak = run && run.streak ? run.streak : 0;
   return '<div class="xp-wrap" aria-label="Your level and XP">' +
     '<div class="row-between"><p class="small black">⭐ Geometry Level ' + level + '</p>' +
     '<p class="small bold dim">' + prof.xp + ' XP · ' + (next - prof.xp) + ' to Level ' + (level + 1) +
     (streak >= 2 ? ' · 🔥 ' + streak + ' first-try streak' : '') + '</p></div>' +
-    '<div class="progress-track" role="progressbar" aria-label="XP progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + pct + '">' +
-    '<div class="progress-fill" style="width:' + pct + '%"></div></div></div>';
+    '<div class="progress-track" role="progressbar" aria-label="XP progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + (Math.round(pctExact * 10) / 10) + '">' +
+    '<div class="progress-fill" style="width:' + pct + '%"></div></div>' +
+    '<p class="small bold mt2">' + into.toLocaleString() + ' of ' + span.toLocaleString() + ' XP into Level ' + level +
+    ' (' + (Math.round(pctExact * 10) / 10) + '%) · ' + (next - prof.xp).toLocaleString() + ' XP to Level ' + (level + 1) + '</p></div>';
 }
 function changelogHtml() {
   return '<section class="card card-tight mt6" aria-label="Your feedback shipped">' +
     '<h2 style="font-size:1.25rem;font-weight:900">🛠 Your feedback shipped</h2>' +
     '<p class="dim mt2" style="line-height:1.6">You are a co-builder of this app, Sid. Changes you caused:</p>' +
     '<ul class="tight mt3">' +
+    '<li><strong>v7.1:</strong> XP progress bar fixed because you caught it showing blank at Level 7, Sid — 5 XP into a 1,300-XP level was rounding to 0%. The bar now always shows real progress, with exact XP into the level written under it.</li>' +
     '<li><strong>v2:</strong> Trapezoid checker loosened — correct math in your own words now passes, because you flagged it.</li>' +
     '<li><strong>v2:</strong> Fresh questions every run — new numbers, shuffled choices, new quadrilateral levels, because you said they repeated.</li>' +
     '<li><strong>v2:</strong> XP, levels, streaks, and beat-your-last-run, so progress sticks between sessions.</li>' +
