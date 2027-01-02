@@ -3258,7 +3258,7 @@ window.__core = module.exports;
 </script>
 <script>
 "use strict";
-/* Sid's Geometry Training — standalone hosted build (hosted-v7).
+/* Sid's Geometry Training — standalone hosted build (hosted-v7.2).
    Faithful client-side port of the Muse space: same curriculum, friction
    rules, skill map, summary, and parent dashboard. State lives in
    localStorage on Sid's device; every telemetry event also posts
@@ -3316,7 +3316,7 @@ function withCheckpoints(questions, tier) {
       out.push({ kind: "checkpoint", id: "checkpoint-boss-" + idx, sectionTitle: "Checkpoint",
         title: tier >= 2 ? "Boss++ checkpoint, Sid." : tier >= 1 ? "Boss+ checkpoint, Sid." : "Boss checkpoint, Sid.",
         body: "Hard questions banked. Pause here if you want; your place and XP are saved. " +
-          "Difficulty adapts live: fast first-try work ramps the remaining queue up. Topic links on the hub start fresh quests.",
+          "Difficulty adapts live: fast first-try work ramps the remaining queue up. Your place is saved; reopening resumes here.",
         nextLabel: "Keep going" });
     }
     out.push(item);
@@ -3476,7 +3476,7 @@ function storageSet(key, value) { try { window.localStorage.setItem(key, value);
 var SUPABASE_URL = "https://dyctysmlmldjbsundqdf.supabase.co";
 var SUPABASE_PUBLISHABLE_KEY = "sb_publishable_ATp4MgvDPkS78bLmycAGIA_NeqihM66";
 var CENTRAL_ENDPOINT = SUPABASE_URL + "/rest/v1/telemetry_events";
-var APP_VERSION = "hosted-v7";
+var APP_VERSION = "hosted-v7.2";
 var QUEUE_KEY = "sid-geometry-central-queue-v1";
 var MAX_QUEUE = 500, BATCH_SIZE = 50;
 
@@ -3958,6 +3958,34 @@ function startFresh(mode, reason) {
   recordEvent(run, "run_started_fresh", { detail: JSON.stringify({ reason: reason || "fresh", mode: run.mode }) });
   saveStore();
   return buildSession(run);
+}
+/* v7.2 (Sid, Jan 2): switching/reopening tabs reset him to Q1 because
+   plain/topic links silently abandoned the active run. Progress must
+   never be silently lost: any fresh request while a run has progress
+   parks here as a pending choice; only an explicit button discards. */
+function runHasProgress(run) {
+  if (!run || (run.status !== "active" && run.status !== "paused")) return false;
+  return (run.currentIndex || 0) > 0 || (run.attempts || []).length > 0 ||
+    completedStats(run).completed > 0 || (run.stage && run.stage !== "question");
+}
+function topicLabel(mode) {
+  var t = (typeof TOPICS !== "undefined" ? TOPICS : []).filter(function (x) { return x.id === mode; })[0];
+  return t ? t.label.replace(/^👑 /, "") : (mode || "Boss Run");
+}
+function requestFresh(mode, reason) {
+  var existing = latestRun();
+  mode = resolveTopicId(mode) || "boss";
+  if (runHasProgress(existing)) {
+    ui.pendingFresh = { mode: mode, reason: reason || "fresh" };
+    recordEvent(existing, "fresh_choice_shown", Object.assign({}, currentQuestionContext(existing), {
+      detail: JSON.stringify({ reason: reason || "fresh", requestedMode: mode,
+        completed: completedStats(existing).completed })
+    }));
+    saveStore();
+    return buildSession(existing);
+  }
+  ui.pendingFresh = null;
+  return startFresh(mode, reason);
 }
 function startSession(restart, mode, reason) {
   var existing = latestRun();
@@ -4723,6 +4751,7 @@ function changelogHtml() {
     '<h2 style="font-size:1.25rem;font-weight:900">🛠 Your feedback shipped</h2>' +
     '<p class="dim mt2" style="line-height:1.6">You are a co-builder of this app, Sid. Changes you caused:</p>' +
     '<ul class="tight mt3">' +
+    '<li><strong>v7.2:</strong> Tab-reset bug fixed because you caught it, Sid — switching or reopening tabs no longer dumps you back to question 1. Reloading resumes exactly where you were, and plain/topic links now ask Resume vs Start fresh instead of silently discarding a run with progress. Fresh only happens when you explicitly choose it.</li>' +
     '<li><strong>v7.1:</strong> XP progress bar fixed because you caught it showing blank at Level 7, Sid — 5 XP into a 1,300-XP level was rounding to 0%. The bar now always shows real progress, with exact XP into the level written under it.</li>' +
     '<li><strong>v2:</strong> Trapezoid checker loosened — correct math in your own words now passes, because you flagged it.</li>' +
     '<li><strong>v2:</strong> Fresh questions every run — new numbers, shuffled choices, new quadrilateral levels, because you said they repeated.</li>' +
@@ -4732,7 +4761,7 @@ function changelogHtml() {
     '<li><strong>v3:</strong> Area checker fixed because you called it — reduced fractions like 3/2 now count, and diagram numbers match the question. You were right, the computer was wrong.</li>' +
     '<li><strong>v5:</strong> Full AoPS map Ch 1–7 quests added, choice order shuffled, and an adversarial review fixed checker traps. Appa asked for the critique.</li>' +
     '<li><strong>v7:</strong> Exact-expression checker fixed because you flagged it twice — 10+5√2, 10+√50, 25/2, and decimals now all count by value in every blank. You were right again, Sid; the computer was wrong. Sorry — that question ate your answer, so +100 XP bug bounty credited to your profile, and a pre-deploy equivalence gate now replays your exact answers before any release.</li>' +
-    '<li><strong>v6:</strong> Live difficulty ramp + topic links + fresh-start links, because Appa said raise the bar during the run, not after telemetry. Fast first-try work swaps the remaining queue to Boss+/Boss++ with bonus questions and XP multipliers; every topic has its own fresh link; plain /geometry/ always starts a new run, resume is explicit.</li>' +
+    '<li><strong>v6:</strong> Live difficulty ramp + topic links + fresh-start links, because Appa said raise the bar during the run, not after telemetry. Fast first-try work swaps the remaining queue to Boss+/Boss++ with bonus questions and XP multipliers; every topic has its own fresh link; plain /geometry/ and topic links ask Resume vs Start fresh when a run has progress (v7.2), so progress is never silently lost.</li>' +
     '<li><strong>v4:</strong> Boss Mode + topic explorer, because you and Appa said the questions were way too easy and topics/level-ups were not actually available. New runs are 18 hard multi-step questions by default, every topic below is playable, and Circles Ch 12 preview is unlocked.</li>' +
     '</ul></section>';
 }
@@ -5660,7 +5689,7 @@ function topicExplorerHtml() {
     '<h2 style="font-size:1.25rem;font-weight:900">🗺 Topic explorer — pick your quest</h2>' +
     '<p class="dim mt2" style="line-height:1.6">Everything below is unlocked and playable now. ' +
     'Boss Run is the default session: hard mixed questions at your level, no warm-up laps. ' +
-    'Topic quests are 9 hard questions focused on one skill. Starting a quest begins a fresh run; your XP and levels carry over. Difficulty ramps live if you are cruising: Boss+ then Boss++.</p>' +
+    'Topic quests are 9 hard questions focused on one skill. If a run is already in progress, starting a quest asks Resume vs Start fresh first — your place is never silently discarded. XP and levels always carry over. Difficulty ramps live if you are cruising: Boss+ then Boss++.</p>' +
     '<div class="grid cols-2 mt4" style="gap:1rem">' + cards + '</div>' +
     '<p class="small dim mt4" style="line-height:1.8"><strong>AoPS map:</strong> Ch 1 Foundations ✓ · Ch 2 Angles ✓ · Ch 3 Congruent Triangles ✓ · Ch 4 Perimeter + Area ✓ · Ch 5 Similar Triangles ✓ · Ch 6 Right Triangles ✓ · Ch 7 Special Parts ✓ · <strong>Ch 8 Quadrilaterals — current</strong> · Ch 9 Polygons next · Ch 10 Inequalities later · Ch 11–12 Circles preview unlocked · Ch 13 Power of a Point preview inside Circles · Ch 16 Transformations + Ch 17 Analytic Geometry later.</p></section>';
 }
@@ -5672,7 +5701,7 @@ var serverError = "";
 var ui = {
   selectedOption: "", selections: {}, values: {}, text: "", numberValue: "",
   localError: "", stuckSentence: "", showFlagPanel: false,
-  confirmRestart: false, copyStatus: "", questionKey: "",
+  confirmRestart: false, copyStatus: "", questionKey: "", pendingFresh: null,
   feedbackOpen: false, feedbackText: "", feedbackStatus: "", feedbackListening: false, feedbackCategory: "idea", rating: 0
 };
 var parent = { pin: "", report: null, selectedRunId: null, error: "" };
@@ -5732,6 +5761,23 @@ function startScreen(s) {
     diagramSvg("isosceles-midpoints", ["BCD", "CBE"],
       "Isosceles triangle ABC with midpoints D and E. Segments CD and BE are highlighted.") +
     "</section>" + skillMapHtml(s.skillMap, true) + "</div></div>" + xpBarHtml() + topicExplorerHtml() + changelogHtml();
+}
+function freshChoiceScreen(s) {
+  var pending = ui.pendingFresh || { mode: "boss" };
+  var run = latestRun();
+  var done = run ? completedStats(run).completed : s.progress.completed;
+  return '<div class="grid">' + progressHeader(s, false) +
+    '<section class="card"><p class="eyebrow eyebrow-teal">Your run is saved</p>' +
+    '<h1 class="h1">Hold on, Sid — pick up where you left off?</h1>' +
+    '<p class="lead mt4">You are on question ' + s.progress.questionNumber + " of " + s.progress.total +
+    " in your " + esc(topicLabel(run && run.mode)) + " run (" + done + " done). " +
+    "That link used to silently reset you to question 1 — not anymore. " +
+    "Resume keeps your exact place. Starting fresh discards this run (XP and levels still carry over).</p>" +
+    '<div class="row mt7"><button type="button" class="btn-primary" data-action="resume-pending">▶ Resume question ' +
+    s.progress.questionNumber + '</button>' +
+    '<button type="button" class="btn-secondary" data-action="confirm-fresh-pending">Start fresh ' +
+    esc(topicLabel(pending.mode)) + ' instead</button></div></section>' +
+    xpBarHtml() + changelogHtml() + "</div>";
 }
 function pausedScreen(s) {
   var restart = ui.confirmRestart
@@ -6281,7 +6327,8 @@ function render() {
     if (serverError && session.status !== "active") {
       html += '<p class="error" role="alert" style="margin-bottom:1.25rem">' + esc(serverError) + "</p>";
     }
-    if (session.status === "not_started") html += startScreen(session);
+    if (ui.pendingFresh && runHasProgress(latestRun())) html += freshChoiceScreen(session);
+    else if (session.status === "not_started") html += startScreen(session);
     else if (session.status === "paused") html += pausedScreen(session) + topicExplorerHtml();
     else if (session.status === "completed") html += endScreen(session) + topicExplorerHtml();
     else if (session.stage === "checkpoint") html += checkpointScreen(session) + topicExplorerHtml();
@@ -6390,10 +6437,16 @@ document.addEventListener("click", function (event) {
   if (action === "topic-start") {
     var topicId = el.getAttribute("data-topic") || "boss";
     ui.confirmRestart = false;
-    act(function () { return startFresh(topicId, "topic_button"); });
+    act(function () { return requestFresh(topicId, "topic_button"); });
   }
   else if (action === "start") act(function () { return startSession(false); });
   else if (action === "resume") act(resumeSession);
+  else if (action === "resume-pending") { ui.pendingFresh = null; act(resumeSession); }
+  else if (action === "confirm-fresh-pending") {
+    var pending = ui.pendingFresh || { mode: "boss", reason: "fresh" };
+    ui.pendingFresh = null; ui.confirmRestart = false;
+    act(function () { return startFresh(pending.mode, (pending.reason || "fresh") + "_confirmed"); });
+  }
   else if (action === "restart") { ui.confirmRestart = false; ui.copyStatus = ""; act(function () { return startSession(true); }); }
   else if (action === "confirm-restart") { ui.confirmRestart = true; render(); }
   else if (action === "cancel-restart") { ui.confirmRestart = false; render(); }
@@ -6543,27 +6596,39 @@ render = function () {
 };
 
 initCentralLog();
-/* v6 fresh-start semantics:
-   - /geometry/?topic=X&fresh=1  -> fresh quest X
-   - /geometry/ (plain link)     -> fresh Boss Run, every click
-   - /geometry/?resume=1         -> only way to resume in-progress run
-   After consuming a fresh link we replace the URL with ?resume=1 so an
-   accidental browser refresh resumes instead of nuking progress; clicking
-   the plain link again still starts fresh. XP/levels always carry over. */
+/* v7.2 route semantics (Sid's tab-reset catch, Jan 2):
+   - Reload / reopen same tab (?resume=1, the URL we replace to):
+     resumes the active/paused run at its current question.
+   - Plain /geometry/ or ?topic=X(&fresh=1) with a run in progress:
+     NEVER silently abandons it. Shows Resume vs Start fresh choice;
+     fresh happens only on the explicit button.
+   - No run / completed / abandoned / empty Q1 run: fresh run as before
+     (completed runs flush). XP/levels always carry over.
+   After routing we replace the URL with ?resume=1, so tab restore and
+   refresh resume; even if a restore replays the original plain/topic
+   URL, the choice screen protects progress. */
 (function initRoute() {
   var params;
   try { params = new URLSearchParams(window.location.search); } catch (e) { params = new URLSearchParams(""); }
   var topic = resolveTopicId(params.get("topic"));
+  var existing = latestRun();
   if (params.get("resume") === "1" && !topic) {
-    session = loadSession();
-    var existing = latestRun();
-    if (!existing || existing.status === "completed" || existing.status === "abandoned") {
+    if (existing && (existing.status === "active" || existing.status === "paused")) {
+      session = loadSession();
+    } else {
       session = startFresh("boss", "resume_no_run");
     }
-  } else if (topic) {
-    session = startFresh(topic, "topic_link");
+  } else if (runHasProgress(existing)) {
+    session = loadSession();
+    ui.pendingFresh = { mode: topic || "boss", reason: topic ? "topic_link" : "plain_link" };
+    recordEvent(existing, "fresh_choice_shown", Object.assign({}, currentQuestionContext(existing), {
+      detail: JSON.stringify({ reason: ui.pendingFresh.reason, requestedMode: ui.pendingFresh.mode,
+        completed: completedStats(existing).completed })
+    }));
+    saveStore();
+    session = buildSession(existing);
   } else {
-    session = startFresh("boss", "plain_link");
+    session = startFresh(topic || "boss", topic ? "topic_link" : "plain_link");
   }
   try {
     var clean = window.location.pathname + "?resume=1" +
@@ -6571,6 +6636,21 @@ initCentralLog();
     window.history.replaceState(null, "", clean);
   } catch (e) {}
 })();
+/* Cross-tab sync: if another tab advances/finishes the run, this tab
+   reloads the saved state instead of later overwriting newer progress
+   with its stale in-memory copy. */
+try {
+  window.addEventListener("storage", function (e) {
+    if (!e || e.key !== STORE_KEY) return;
+    store = null;
+    var run = latestRun();
+    if (ui.pendingFresh && !runHasProgress(run)) ui.pendingFresh = null;
+    session = buildSession(run);
+    var active = document.activeElement;
+    var typing = active && (active.tagName === "INPUT" || active.tagName === "TEXTAREA" || active.tagName === "SELECT");
+    if (!typing && !showParent) render();
+  });
+} catch (e) {}
 /* 5-minute live difficulty listener: checks every 30s; evaluateRamp
    applies the 5-minute checkpoint + pace/accuracy thresholds and swaps
    the remaining queue in-session. */
@@ -6589,4 +6669,4 @@ render();
 </body>
 </html>
 
-<!-- hosted-v7: exact-expression checker fix (Sid), live ramp, generated bank, topic deep links, fresh-start -->
+<!-- hosted-v7.2: tab-reset fix (Sid) — progress never silently lost; Resume-vs-fresh choice; exact-expression checker gate -->
